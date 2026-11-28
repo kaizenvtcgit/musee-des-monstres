@@ -8,7 +8,7 @@ export function findPath(grid, from, to, { allowGrass = false } = {}) {
   const walkable = (x, y) => {
     if (key(x, y) === goal) return true;
     const t = grid.getTile(x, y);
-    if (t?.bridge) return true;
+    if (t?.bridge || t?.tunnel) return true;
     if (!t || t.occupant !== null) return false;
     return allowGrass || t.ground === 'path';
   };
@@ -39,7 +39,7 @@ export function findNearest(grid, from, isGoal) {
     for (const n of grid.neighbors4(cur.tx, cur.ty)) {
       const k = key(n.tx, n.ty);
       const t = grid.getTile(n.tx, n.ty);
-      if (prev.has(k) || (t.occupant !== null && !t.bridge) || !grid.canStep(cur.tx, cur.ty, n.tx, n.ty)) continue;
+      if (prev.has(k) || (t.occupant !== null && !t.bridge && !t.tunnel) || !grid.canStep(cur.tx, cur.ty, n.tx, n.ty)) continue;
       prev.set(k, key(cur.tx, cur.ty));
       if (isGoal(n.tx, n.ty)) return stairDetours(grid, from, rebuild(prev, k, grid.w));
       queue.push(n);
@@ -58,10 +58,12 @@ export function stairDetours(grid, from, path) {
   for (let i = 0; i < seq.length; i++) {
     const s = seq[i];
     if (i > 0) out.push(s);
-    const id = grid.getTile(s.tx, s.ty)?.stair;
+    // (the same for the ramps of a tunnel: src/sim/tunnel.js)
+    const st = grid.getTile(s.tx, s.ty);
+    const id = st?.stair ?? st?.ramp;
     if (!id) continue;
     const prev = seq[i - 1], next = seq[i + 1];
-    const onDeck = (c) => !!c && grid.getTile(c.tx, c.ty)?.bridge === id;
+    const onDeck = (c) => !!c && (grid.getTile(c.tx, c.ty)?.bridge === id || grid.getTile(c.tx, c.ty)?.tunnel === id);
     if (onDeck(prev) === onDeck(next)) continue; // across, or not using this bridge
     const d = onDeck(prev) ? prev : next;
     const foot = { tx: 2 * s.tx - d.tx, ty: 2 * s.ty - d.ty };

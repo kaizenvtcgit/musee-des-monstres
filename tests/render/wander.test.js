@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createWanderer, stepWander, findFreeSpot } from '../../src/render/wander.js';
+import { createWanderer, stepWander, findFreeSpot, LURE_CHANCE } from '../../src/render/wander.js';
 import { createRng } from '../../src/sim/rng.js';
 
 const bounds = { minX: 0, maxX: 6, minY: 0, maxY: 4 };
@@ -76,5 +76,30 @@ describe('per-monster pace', () => {
     w.goal = { x: 1.6, y: 1 };
     stepWander(w, [], bounds, 1, () => 0.5); // arrives: rests 8 s
     expect(w.rest).toBeCloseTo(8, 5);
+  });
+});
+
+describe('a lure (the kraken over a tunnel)', () => {
+  it('now and then the monster sets off towards it, kept inside its bounds', () => {
+    const rng = createRng(5);
+    let toLure = 0;
+    const N = 600;
+    for (let i = 0; i < N; i++) {
+      const w = createWanderer({ x: 1, y: 1 }, 0.5);
+      w.lure = { x: 3, y: 9 }; // beyond maxY: brought back to 4
+      w.rest = 0.01;
+      stepWander(w, [], bounds, 0.1, rng);
+      if (w.goal && w.goal.x === 3 && w.goal.y === 4) toLure++;
+    }
+    expect(toLure / N).toBeGreaterThan(LURE_CHANCE - 0.08);
+    expect(toLure / N).toBeLessThan(LURE_CHANCE + 0.08);
+  });
+
+  it('without a lure it never goes there on purpose', () => {
+    const rng = createRng(5);
+    const w = createWanderer({ x: 1, y: 1 }, 0.5);
+    w.rest = 0.01;
+    stepWander(w, [], bounds, 0.1, rng);
+    expect(w.goal).not.toEqual({ x: 3, y: 4 });
   });
 });

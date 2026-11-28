@@ -27,12 +27,13 @@ export function serializeWorld(w) {
     escapeTimes: [...w.escapeTimes],
     completedObjectives: [...w.completedObjectives],
     wallet: { money: w.wallet.money, totalEarned: w.wallet.totalEarned },
-    grid: { w: w.grid.w, h: w.grid.h, tiles: w.grid.tiles.map((t) => [t.ground, t.occupant, t.bridge ?? null]) },
+    grid: { w: w.grid.w, h: w.grid.h, tiles: w.grid.tiles.map((t) => [t.ground, t.occupant, t.bridge ?? null, t.tunnel ?? null]) },
     builder: {
       nextId: w.builder.nextId,
       enclosures: clone([...w.builder.enclosures.values()]),
       buildings: clone([...w.builder.buildings.values()]),
       bridges: clone([...w.builder.bridges.values()]),
+      tunnels: clone([...w.builder.tunnels.values()]),
     },
     monsters: clone([...w.monsters.values()]),
     visitors: clone(w.visitors),
@@ -65,7 +66,7 @@ export function deserializeWorld(data) {
 
   // the grid, the builder maps and the entity lists are shared with w.ctx: fill them in place
   if (data.grid.w !== w.grid.w || data.grid.h !== w.grid.h) throw new Error('Wrong map size');
-  data.grid.tiles.forEach(([ground, occupant, bridge], i) => Object.assign(w.grid.tiles[i], { ground, occupant, bridge: bridge ?? null, stair: null }));
+  data.grid.tiles.forEach(([ground, occupant, bridge, tunnel], i) => Object.assign(w.grid.tiles[i], { ground, occupant, bridge: bridge ?? null, stair: null, tunnel: tunnel ?? null, ramp: null }));
   w.grid.version++;
   w.builder.nextId = data.builder.nextId;
   for (const e of data.builder.enclosures) w.builder.enclosures.set(e.id, e);
@@ -73,6 +74,10 @@ export function deserializeWorld(data) {
   for (const b of data.builder.bridges ?? []) {
     w.builder.bridges.set(b.id, b);
     for (const s of b.stairs) w.grid.tiles[s.ty * w.grid.w + s.tx].stair = b.id;
+  }
+  for (const t of data.builder.tunnels ?? []) { // (older saves have none)
+    w.builder.tunnels.set(t.id, t);
+    for (const r of t.ramps) w.grid.tiles[r.ty * w.grid.w + r.tx].ramp = t.id;
   }
   for (const m of data.monsters) w.monsters.set(m.id, m);
   w.visitors.push(...data.visitors);

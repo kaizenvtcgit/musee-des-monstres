@@ -5,6 +5,7 @@
 // mouse), on touch screens: left thumb to walk, right thumb to look. Échap (or the button) goes back up.
 import { T, RING } from './park-scene.js';
 import { t } from '../i18n/index.js';
+import { tunnelDepthAt } from '../sim/tunnel.js';
 
 const EYE = 1.65;
 const WALK = 1.7, RUN = 4.2; // m / s
@@ -48,6 +49,24 @@ export class WalkMode {
     for (const [target, type, fn, opt] of this.listeners) target.removeEventListener(type, fn, opt);
     if (document.pointerLockElement) document.exitPointerLock();
     this.dom.remove();
+    this.underwater(false);
+  }
+
+  // Down in a tunnel under a basin: everything seen through the water, a deep blue haze (the park's fog,
+  // put back on the way up).
+  underwater(on) {
+    const fog = this.park.s3.fog;
+    if (!fog || on === !!this.dryFog) return;
+    if (on) {
+      this.dryFog = { color: fog.color.clone(), near: fog.near, far: fog.far };
+      fog.color.set(0x1b5a6c);
+      fog.near = 0.5;
+      fog.far = 18;
+    } else {
+      Object.assign(fog, { near: this.dryFog.near, far: this.dryFog.far });
+      fog.color.copy(this.dryFog.color);
+      this.dryFog = null;
+    }
   }
 
   buildDom() {
@@ -72,7 +91,44 @@ export class WalkMode {
     const tx = Math.round(x / T), ty = Math.round(z / T);
     if (tx < -RING + 1 || ty < -RING + 1 || tx > grid.w + RING - 2 || ty > grid.h + RING - 2) return false;
     if (!grid.inBounds(tx, ty)) return true; // the lawn around the park
-    return !grid.getTile(tx, ty).occupant;
+    const tile = grid.getTile(tx, ty);
+    // down in a tunnel under a basin (src/sim/tunnel.js): only by its ramps, between their walls, each point
+    // judged where it is. A ramp is entered from its foot (its outer end), never across its walls.
+    if (tile.tunnel) return !!this.down;
+    const ramp = this.rampAt(x, z);
+    if (ramp) return ramp.side < 0.4 && (!!this.down || ramp.along < -0.3);
+    if (this.down) {
+      // down there: only the foot of the ramp one is on, the rest is behind its walls
+      const on = this.rampAt(this.pos.x, this.pos.z);
+      return !!on && tx === on.tx - on.dx && ty === on.ty - on.dy && !tile.occupant;
+    }
+    return !tile.occupant;
+  }
+
+  // The ramp of a tunnel under (x, z) m, with how far from its middle line and how far along (towards the tube,
+  // -0.5 .. 0.5) the point is, in tiles; or null.
+  rampAt(x, z) {
+    const tx = Math.round(x / T), ty = Math.round(z / T);
+    const tile = this.world.grid.getTile(tx, ty);
+    const r = tile?.ramp && this.world.builder.tunnels.get(tile.ramp)?.ramps.find((c) => c.tx === tx && c.ty === ty);
+    if (!r) return null;
+    const ux = x / T - tx, uz = z / T - ty;
+    return { ...r, side: Math.abs(r.dx ? uz : ux), along: ux * r.dx + uz * r.dy };
+  }
+
+  // How far down the walker is (m): in a tunnel or on its ramps once on its way down (this.down), 0 elsewhere.
+  depth() {
+    if (!this.down || !this.pos) return 0;
+    return tunnelDepthAt(this.world.builder.tunnels.values(), this.pos.x / T, this.pos.z / T);
+  }
+
+  // Going down a tunnel's ramp (from its foot, between its walls), in its tube, or back up on the ground.
+  updateDown() {
+    const tile = this.world.grid.getTile(Math.round(this.pos.x / T), Math.round(this.pos.z / T));
+    const ramp = this.rampAt(this.pos.x, this.pos.z);
+    if (tile?.tunnel) this.down = true;
+    else if (ramp) this.down = ramp.side < 0.4 && (this.down || ramp.along < -0.3);
+    else this.down = false;
   }
 
   free(x, z) {
@@ -119,9 +175,11 @@ export class WalkMode {
     // slide along walls: try each axis on its own
     if (this.free(this.pos.x + dx, this.pos.z)) this.pos.x += dx;
     if (this.free(this.pos.x, this.pos.z + dz)) this.pos.z += dz;
+    this.updateDown();
+    this.underwater(this.depth() < -1.5);
     const moving = Math.hypot(dx, dz) > 1e-4;
     this.bob = moving ? this.bob + dt * speed * 2.2 : this.bob * 0.9;
-    this.camera.position.set(this.pos.x, EYE + Math.sin(this.bob) * 0.035, this.pos.z);
+    this.camera.position.set(this.pos.x, EYE + this.depth() + Math.sin(this.bob) * 0.035, this.pos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
   }
 

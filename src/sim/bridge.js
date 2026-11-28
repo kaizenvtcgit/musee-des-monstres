@@ -54,7 +54,7 @@ export function checkBridge(grid, builder, trace) {
   if (ends.length) return fail('bridgeEnds', ends);
   const bad = trace.filter((c) => {
     const t = grid.getTile(c.tx, c.ty);
-    if (!t || t.bridge) return true;
+    if (!t || t.bridge || t.tunnel) return true;
     const e = enclosureAt(c);
     if (!e) return !grid.isFree(c.tx, c.ty) && !(t.ground === 'path' && t.occupant === null);
     if (builder.shelterAt(c.tx, c.ty)) return true;
@@ -64,7 +64,7 @@ export function checkBridge(grid, builder, trace) {
   // under the deck between two enclosures: grass only (a path there would be cut by the deck)
   bad.push(...trace.slice(first, last + 1).filter((c, i) => !inside[first + i] && !grid.isFree(c.tx, c.ty)));
   // the stairs of another bridge
-  bad.push(...[trace[first - 1], trace[last + 1]].filter((c) => grid.getTile(c.tx, c.ty).stair));
+  bad.push(...[trace[first - 1], trace[last + 1]].filter((c) => grid.getTile(c.tx, c.ty).stair || grid.getTile(c.tx, c.ty).ramp));
   if (bad.length) return fail('bridgeBlocked', bad);
   const deck = trace.slice(first, last + 1).map(cell);
   const toward = (s, d) => ({ tx: s.tx, ty: s.ty, dx: d.tx - s.tx, dy: d.ty - s.ty });

@@ -48,6 +48,15 @@ export function findFreeSpot(bounds, others, r, rng, from = null) {
   return best ?? (from ? { x: from.x, y: from.y } : { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 });
 }
 
+// A curious monster (the kraken over the tunnel of its basin, src/render/GameScene.js) given a `lure` (a point,
+// tile units, or null) goes there LURE_CHANCE of the times it sets off again, brought inside its bounds.
+export const LURE_CHANCE = 1 / 3;
+function lureSpot(w, bounds, rng) {
+  if (!w.lure || rng() >= LURE_CHANCE) return null;
+  const p = { x: clamp(w.lure.x, bounds.minX, bounds.maxX), y: clamp(w.lure.y, bounds.minY, bounds.maxY) };
+  return !bounds.inside || bounds.inside(p.x, p.y) ? p : null;
+}
+
 const restTime = (w, rng) => { const p = w.pause ?? PAUSE; return p[0] + rng() * (p[1] - p[0]); };
 
 export function stepWander(w, others, bounds, dt, rng) {
@@ -73,7 +82,7 @@ export function stepWander(w, others, bounds, dt, rng) {
 
   if (w.rest > 0) {
     w.rest -= dt;
-    if (w.rest <= 0) w.goal = findFreeSpot(bounds, others, w.r, rng, w);
+    if (w.rest <= 0) w.goal = lureSpot(w, bounds, rng) ?? findFreeSpot(bounds, others, w.r, rng, w);
     return;
   }
   if (!w.goal) {

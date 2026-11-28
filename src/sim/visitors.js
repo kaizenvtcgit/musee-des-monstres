@@ -223,7 +223,7 @@ function canEnter(v, ctx, tile) {
   const t = ctx.grid.getTile(tile.tx, tile.ty);
   if (!t) return false;
   if (tile.tx === v.target.tile.tx && tile.ty === v.target.tile.ty && v.target.kind === 'exit') return t.occupant === null;
-  if (t.bridge) return true;
+  if (t.bridge || t.tunnel) return true;
   if (t.occupant !== null) return false;
   return v.grass || t.ground === 'path';
 }
@@ -284,7 +284,8 @@ function arrive(v, ctx) {
     const total = e ? enclosureAppeal(e, ctx) : null;
     if (total !== null) {
       // from a bridge, right above the monsters: more
-      const view = ctx.grid.isBridge(v.tile.tx, v.tile.ty) ? 1 + BALANCE.bridgeViewBonus : 1;
+      // and from a tunnel under a basin, right under them: even more
+      const view = ctx.grid.isBridge(v.tile.tx, v.tile.ty) ? 1 + BALANCE.bridgeViewBonus : ctx.grid.isTunnel(v.tile.tx, v.tile.ty) ? 1 + BALANCE.tunnelViewBonus : 1;
       v.satisfaction = Math.min(1, v.satisfaction + (total / 50) * view);
       v.state = 'watching';
       v.timer = WATCH_SEC * (1 + decorCount(e) * BALANCE.decorWatch);

@@ -55,6 +55,17 @@ export class World {
         p.path = null;
       }
     };
+    // who is in a tunnel taken down comes up at its nearest end
+    this.builder.onTunnelRemoved = (t) => {
+      for (const p of [...this.visitors, ...this.keepers]) {
+        const tx = Math.round(p.pos.x), ty = Math.round(p.pos.y);
+        if (!t.tube.some((c) => c.tx === tx && c.ty === ty)) continue;
+        const r = [...t.ramps].sort((a, c) => Math.hypot(a.tx - tx, a.ty - ty) - Math.hypot(c.tx - tx, c.ty - ty))[0];
+        p.pos = { x: r.tx, y: r.ty };
+        p.tile = { tx: r.tx, ty: r.ty };
+        p.path = null;
+      }
+    };
     this.builder.isBlocked = (x, y) => {
       for (const m of this.monsters.values()) {
         if (m.state !== 'escaped') continue;

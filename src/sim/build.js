@@ -4,6 +4,7 @@ import { HABITAT_FAMILY } from '../config/species.js';
 import { rectsOf, containsTile, tilesOf, fitBox } from './enclosure.js';
 import { turns, faceToPath } from './facing.js';
 import { checkBridge } from './bridge.js';
+import { checkTunnel, tunnelOn } from './tunnel.js';
 
 const BUILDING_DEFS = {
   decoration: { size: 1, price: BALANCE.decorationCost },
@@ -49,6 +50,43 @@ export class Builder {
     this.bridges = new Map();
     // Set by World: called with a bridge just taken down (who stood on it gets off).
     this.onBridgeRemoved = () => {};
+    // Tunnels under water basins (src/sim/tunnel.js): id -> { id, tube: [{tx,ty}], ramps: [{tx,ty,dx,dy}], price }.
+    this.tunnels = new Map();
+    // Set by World: called with a tunnel just taken down (who was in it comes up).
+    this.onTunnelRemoved = () => {};
+  }
+
+  // A tunnel along the straight line from `start` to `end` (see checkTunnel): its glass tube under the basin,
+  // a ramp at each end, paths on the grass tiles of the line.
+  placeTunnel(start, end) {
+    const r = checkTunnel(this.grid, this, start, end);
+    if (!r.ok) return fail(r.reason);
+    if (!this.wallet.spend(r.cost)) return fail('noMoney');
+    for (const c of r.paths) this.grid.setGround(c.tx, c.ty, 'path');
+    const id = `tun${this.nextId++}`;
+    for (const c of r.tube) this.grid.setTunnel(c.tx, c.ty, id);
+    for (const c of r.ramps) this.grid.setRamp(c.tx, c.ty, id);
+    this.tunnels.set(id, { id, tube: r.tube, ramps: r.ramps, price: r.tube.length * BALANCE.tunnelCostPerTile });
+    return { ok: true, id };
+  }
+
+  // Takes the whole tunnel down (paid back like the rest); the paths at its ends stay. Returns its tube size.
+  removeTunnel(id) {
+    const t = this.tunnels.get(id);
+    if (!t) return 0;
+    for (const c of t.tube) this.grid.setTunnel(c.tx, c.ty, null);
+    for (const c of t.ramps) this.grid.setRamp(c.tx, c.ty, null);
+    this.wallet.earn(t.price * BALANCE.demolishRefund);
+    this.tunnels.delete(id);
+    this.onTunnelRemoved(t);
+    return t.tube.length;
+  }
+
+  // The tunnel whose tube or ramps are on this tile, or null.
+  tunnelAt(tx, ty) {
+    const t = this.grid.getTile(tx, ty);
+    if (!t || !(t.tunnel || t.ramp)) return null;
+    return this.tunnels.get(t.tunnel ?? t.ramp) ?? tunnelOn(this.tunnels.values(), tx, ty);
   }
 
   // A bridge along the trace drawn tile by tile (see checkBridge): its deck over the enclosures, paths on
@@ -251,6 +289,12 @@ export class Builder {
       this.removeBridge(bridge.id);
       return { ok: true, id: bridge.id };
     }
+    // a tunnel from one of its ramps (its tube: below the decorations and shelters of the basin, which go first)
+    const tunnel = this.tunnelAt(tx, ty);
+    if (tunnel && tile.ramp) {
+      this.removeTunnel(tunnel.id);
+      return { ok: true, id: tunnel.id };
+    }
     // a decoration goes first, before its enclosure
     const found = this.decorAt(tx, ty);
     if (found) {
@@ -266,12 +310,18 @@ export class Builder {
       this.grid.version++;
       return { ok: true, id: sheltered.shelter.id };
     }
+    if (tunnel) {
+      this.removeTunnel(tunnel.id);
+      return { ok: true, id: tunnel.id };
+    }
     if (id && this.enclosures.has(id)) {
       const e = this.enclosures.get(id);
       if (e.monsterIds.length && !this.onEnclosureEmptied([...e.monsterIds])) return fail('enclosureNotEmpty');
       e.monsterIds = [];
       // the bridges over it come down first
       for (const br of [...this.bridges.values()]) if (br.deck.some((c) => containsTile(e, c.tx, c.ty))) this.removeBridge(br.id);
+      // and the tunnels under it
+      for (const tu of [...this.tunnels.values()]) if (tu.tube.some((c) => containsTile(e, c.tx, c.ty))) this.removeTunnel(tu.id);
       this.enclosures.delete(id);
       for (const r of rectsOf(e)) this.#fillRect(r.x0, r.y0, r.x1, r.y1, null);
       const decorPrice = (e.decor ?? []).reduce((s, d) => s + d.price, 0) + (e.shelter?.price ?? 0);
@@ -312,10 +362,13 @@ export class Builder {
       for (const [x, y] of [[t.tx + 1, t.ty], [t.tx - 1, t.ty], [t.tx, t.ty + 1], [t.tx, t.ty - 1]]) {
         if (own(x, y) || seen.has(`${x},${y}`)) continue;
         seen.add(`${x},${y}`);
-        if (this.grid.isPath(x, y)) out.push({ tx: x, ty: y });
+        // (not the ramp of a tunnel: one would stand over its stairwell)
+        if (this.grid.isPath(x, y) && !this.grid.getTile(x, y).ramp) out.push({ tx: x, ty: y });
       }
       // an enclosure is also watched from the bridges over it
       if (this.enclosures.has(id) && this.grid.isBridge(t.tx, t.ty)) out.push({ tx: t.tx, ty: t.ty });
+      // and from the tunnels under it
+      if (this.enclosures.has(id) && this.grid.isTunnel(t.tx, t.ty)) out.push({ tx: t.tx, ty: t.ty });
     }
     return out.sort((a, b) => a.tx - b.tx || a.ty - b.ty);
   }

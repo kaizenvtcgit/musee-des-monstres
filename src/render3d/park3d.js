@@ -440,6 +440,10 @@ class Park3D {
         e.preventDefault();
         return;
       }
+      if (e.code === 'KeyU' && !e.ctrlKey && !e.metaKey && this.ui.toggleUnderground?.()) {
+        e.preventDefault();
+        return;
+      }
       this.keys.add(e.code);
       if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     };

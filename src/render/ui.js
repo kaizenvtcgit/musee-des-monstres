@@ -72,6 +72,7 @@ class UI {
       <div id="toolbar" class="card"></div>
       <div id="hint" class="card" style="display:none"></div>
       <button id="rotate" class="card" style="display:none" title="R">↻ ${esc(t('tool.rotate'))}</button>
+      <button id="underground" class="card" style="display:none" title="U">⇩ ${esc(t('tool.tunnel'))}</button>
       <div id="help" class="card">${esc(t('hud.help'))}</div>
       ${testMode ? `<div id="testbadge" class="card" title="${esc(t('test.help'))}">${esc(t('test.badge'))}</div>` : ''}`;
     this.el = (id) => this.root.querySelector(`#${id}`);
@@ -82,6 +83,7 @@ class UI {
     this.el('decors').addEventListener('pointerdown', (e) => this.onDecor(e));
     this.el('shop').addEventListener('pointerdown', (e) => this.onShop(e));
     this.el('rotate').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.rotateTool(); });
+    this.el('underground').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.toggleUnderground(); });
     for (const id of ['hud', 'panel', 'toolbar', 'habitats', 'decors', 'shop', 'objectives']) {
       this.el(id).addEventListener('wheel', (e) => e.stopPropagation());
     }
@@ -172,7 +174,18 @@ class UI {
     if (tool.type === 'snack' && tool.variant) hint = t('stand.hint', { name: t(`stand.${tool.variant}`) });
     // what is being placed can be turned (R or this button)
     this.el('rotate').style.display = this.scene?.constructor.ROTATABLE?.has(tool.type) ? 'block' : 'none';
+    // the path tool digs tunnels under the basins in its underground mode (U or this button)
+    this.el('underground').style.display = tool.type === 'path' ? 'block' : 'none';
+    this.el('underground').classList.toggle('active', tool.type === 'path' && !!tool.under);
+    if (tool.type === 'path' && tool.under) hint = t('tool.tunnelHint');
     this.hint(hint);
+  }
+
+  // The path tool's underground mode on or off (U or the "Souterrain" button); false when the tool is not the path.
+  toggleUnderground() {
+    if (this.tool?.type !== 'path') return false;
+    this.setTool({ ...this.tool, under: !this.tool.under });
+    return true;
   }
 
   // A quarter turn more for what is being placed (R or the "Tourner" button); false when the tool turns nothing.

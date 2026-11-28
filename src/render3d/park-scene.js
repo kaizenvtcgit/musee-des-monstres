@@ -18,6 +18,9 @@ import { standOf } from '../config/stands.js';
 import { faceToPath, quarterAngle } from '../sim/facing.js';
 import { drawBubble } from '../render/bubbles.js';
 import { personHeight, pierTiles } from '../sim/bridge.js';
+import { buildTunnels } from './tunnel3d.js';
+import { personDepth } from '../sim/tunnel.js';
+import { createDiver, stepDiver, diveLimit } from '../render/dive.js';
 import { Parking3D } from './parking3d.js';
 import { antiTile, lavaChannels, reliefGeometry, pathFringe, wallShade, groundDetails } from './grounds.js';
 import { RELIEF, terrainMaterial } from './terrain.js';
@@ -28,6 +31,9 @@ const ASSETS = import.meta.glob('../assets/3d/**/*.{json,webp}', { eager: true, 
 const asset = (name) => ASSETS[`../assets/3d/${name}`];
 
 export const T = 2.5; // metres per tile
+// the bottom of the water basins (m): deep, for the kraken to dive (src/render/dive.js) and for the tunnels'
+// glass tubes (src/render3d/tunnel3d.js) to lie in the water
+export const BASIN_BOTTOM = BALANCE.tunnelFloor - 0.2;
 export const RING = 7; // tiles of scenery around the park around the park
 
 // Monsters: height (m), how it stands, which clips to play.
@@ -371,8 +377,10 @@ export class ParkScene {
       const tile = grid.inBounds(tx, ty) && grid.getTile(tx, ty);
       return !!tile && !!tile.occupant && builder.enclosures.has(tile.occupant);
     };
+    // (and where the steps of a tunnel go down: src/render3d/tunnel3d.js)
+    const isRamp = (tx, ty) => grid.inBounds(tx, ty) && !!grid.getTile(tx, ty).ramp;
     const lawn = [];
-    for (let ty = -RING; ty < grid.h + RING; ty++) for (let tx = -RING; tx < grid.w + RING; tx++) if (!isWater(tx, ty) && !isLava(tx, ty)) lawn.push({ tx, ty });
+    for (let ty = -RING; ty < grid.h + RING; ty++) for (let tx = -RING; tx < grid.w + RING; tx++) if (!isWater(tx, ty) && !isLava(tx, ty) && !isRamp(tx, ty)) lawn.push({ tx, ty });
     this.lawnMat ??= this.groundMaterial('grass');
     const lawnMesh = new THREE.Mesh(this.quads(lawn, 0, GROUNDS.grass.size), this.lawnMat);
     lawnMesh.receiveShadow = true;
@@ -401,16 +409,19 @@ export class ParkScene {
         const tile = grid.getTile(tx, ty);
         const e = tile.occupant && builder.enclosures.get(tile.occupant);
         if (e) add(e.habitat, { tx, ty });
-        else if (tile.ground === 'path') add('path', { tx, ty });
+        else if (tile.ground === 'path' && !tile.ramp) add('path', { tx, ty });
       }
     }
     this.mats ??= new Map();
     this.waterMats = [];
     for (const [k, tiles] of byKind) {
       if (WATERS[k] !== undefined) {
-        // water: a dark basin a little below, a shiny moving surface
-        const bottom = new THREE.Mesh(this.quads(tiles, -0.9, 4), new THREE.MeshStandardMaterial({ color: 0x0d2a30, roughness: 1 }));
-        group.add(bottom);
+        // water: a deep basin (BASIN_BOTTOM: the kraken dives in it, src/render/dive.js; a tunnel's glass tube lies at
+        // its bottom, src/render3d/tunnel3d.js), a shiny moving surface, the water right above a tube clearer
+        const isTube = (tx, ty) => grid.inBounds(tx, ty) && !!grid.getTile(tx, ty).tunnel;
+        const PIT = BASIN_BOTTOM;
+        const tubes = tiles.filter((c) => isTube(c.tx, c.ty)), open = tiles.filter((c) => !isTube(c.tx, c.ty));
+        group.add(new THREE.Mesh(this.quads(tiles, PIT, 4), new THREE.MeshStandardMaterial({ color: 0x24423f, roughness: 1 })));
         const n = this.waterNormals();
         const m = new THREE.MeshPhysicalMaterial({
           color: WATERS[k], roughness: 0.06, metalness: 0, transmission: 0, normalMap: n, normalScale: new THREE.Vector2(1.1, 1.1),
@@ -418,18 +429,33 @@ export class ParkScene {
         });
         this.flowing(m);
         this.waterMats.push(m);
-        const surf = new THREE.Mesh(this.quads(tiles, -0.12, 6), m);
-        surf.receiveShadow = true;
-        group.add(surf);
-        // the basin sides, down to the bottom, where the water meets dry ground
+        if (open.length) {
+          const surf = new THREE.Mesh(this.quads(open, -0.12, 6), m);
+          surf.receiveShadow = true;
+          group.add(surf);
+        }
+        if (tubes.length) {
+          // seen from inside the tube too (from below)
+          const clear = m.clone();
+          Object.assign(clear, { opacity: 0.5, side: THREE.DoubleSide });
+          this.flowing(clear);
+          this.waterMats.push(clear);
+          group.add(new THREE.Mesh(this.quads(tubes, -0.12, 6), clear));
+        }
+        // from down in a tunnel, the underside of the surface: deep blue water, not the sky (only seen from below)
+        const under = new THREE.MeshBasicMaterial({ color: 0x2a7d90, transparent: true, opacity: 0.96, side: THREE.BackSide, depthWrite: false });
+        group.add(new THREE.Mesh(this.quads(tiles, -0.14, 6), under));
+        // the basin sides, down to the bottom, where the water meets dry ground (not at the mouth of a tunnel)
         const pos = [], idx = [];
         for (const { tx, ty } of tiles) {
           for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
-            if (isWater(tx + dx, ty + dy)) continue;
+            const nx = tx + dx, ny = ty + dy;
+            if (isWater(nx, ny)) continue;
+            if (isTube(tx, ty) && isRamp(nx, ny) && grid.getTile(nx, ny).ramp === grid.getTile(tx, ty).tunnel) continue; // tunnel3d.js
             const cx = (tx + dx / 2) * T, cz = (ty + dy / 2) * T;
             const ax = dy ? cx - T / 2 : cx, az = dy ? cz : cz - T / 2, bx = dy ? cx + T / 2 : cx, bz = dy ? cz : cz + T / 2;
             const i = pos.length / 3;
-            pos.push(ax, 0, az, bx, 0, bz, bx, -0.9, bz, ax, -0.9, az);
+            pos.push(ax, 0, az, bx, 0, bz, bx, PIT, bz, ax, PIT, az);
             idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
           }
         }
@@ -437,7 +463,7 @@ export class ParkScene {
         sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
         sg.setIndex(idx);
         sg.computeVertexNormals();
-        group.add(new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ color: 0x4a4a44, roughness: 1, side: THREE.DoubleSide })));
+        group.add(new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ color: 0x1f4148, roughness: 1, side: THREE.DoubleSide })));
         continue;
       }
       if (!GROUNDS[k]) continue;
@@ -455,6 +481,8 @@ export class ParkScene {
     const shade = wallShade(this.world, T, (e) => WATERS[e.habitat] !== undefined);
     if (shade) group.add(shade);
     group.add(groundDetails(this.world, T));
+    // the tunnels under the basins: their tubes in the pits, their steps (src/render3d/tunnel3d.js)
+    group.add(buildTunnels(this.world, T));
   }
 
   // ---------------------------------------------------------------- walls
@@ -647,7 +675,10 @@ export class ParkScene {
   heightOf(p) {
     this.personH ??= new Map();
     if (this.personH.size > 500) this.personH.clear();
-    const h = personHeight(this.world.builder.bridges.values(), p, this.personH.get(p.id) ?? 0);
+    const prev = this.personH.get(p.id) ?? 0;
+    // up on a bridge, or down in a tunnel under a basin (src/sim/tunnel.js)
+    const h = prev < -0.01 ? personDepth(this.world.builder.tunnels.values(), p, prev)
+      : personHeight(this.world.builder.bridges.values(), p, prev) || personDepth(this.world.builder.tunnels.values(), p, prev);
     this.personH.set(p.id, h);
     return h;
   }
@@ -771,6 +802,10 @@ export class ParkScene {
     const add = (name, m) => (byNode.get(name) ?? byNode.set(name, []).get(name)).push(m);
     const shelters = [];
     const WATER_Y = -0.12, BOTTOM = -0.9;
+    // in the deep basins, what stands in the water stands on a rock rising from the bottom (BASIN_BOTTOM)
+    const rocks = [];
+    for (const m of this.rockMeshes ?? []) { m.geometry.dispose(); m.material.dispose(); }
+    this.rockMeshes = [];
     for (const e of this.world.builder.enclosures.values()) {
       const wet = WATERS[e.habitat] !== undefined;
       const y = (wl) => (wet ? Math.max(BOTTOM, WATER_Y - wl * T) : 0);
@@ -780,7 +815,7 @@ export class ParkScene {
         const v = (d.tx * 7 + d.ty * 13) % 2;
         // (turned by the player when placed: d.rot)
         const rot = d.rot != null ? quarterAngle(d.rot) : v ? THREE.MathUtils.degToRad(140) : 0;
-        add(d.type, { tx: d.tx, ty: d.ty, rot, y, k: DECOR_SCALE[d.type] });
+        add(d.type, { tx: d.tx, ty: d.ty, rot, y, k: DECOR_SCALE[d.type], wet });
       }
       const sh = e.shelter;
       // centred on its n x n tiles (3, or 2 for an old one), its entrance toward +y (+z here): a model of
@@ -788,8 +823,31 @@ export class ParkScene {
       if (sh) {
         const n = shelterSize(sh);
         shelters.push({ name: `shelter-${sh.family}`, tx: sh.tx + (n - 1) / 2, ty: sh.ty + (n - 1) / 2, y, k: (SHELTER_MODEL_SCALE[sh.family] ?? 0.55) * (n / 3), rot: quarterAngle(sh.rot ?? 0) });
+        if (wet) rocks.push({ x: (sh.tx + (n - 1) / 2) * T, z: (sh.ty + (n - 1) / 2) * T, top: WATER_Y - 0.06, r: 0.42 * n * T, seed: sh.tx * 7 + sh.ty });
       }
     }
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x3e4c48, roughness: 0.95, flatShading: true });
+    const addRocks = (rocks) => {
+      for (const r of rocks) {
+        const h = r.top - BASIN_BOTTOM;
+        const geo = new THREE.CylinderGeometry(r.r * 0.8, r.r * 1.15, h, 7, 3);
+        // a little uneven, the same every time (from its tile)
+        const p = geo.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const n = Math.sin(r.seed * 12.9898 + i * 78.233) * 43758.5453;
+          const j = 1 + 0.16 * (n - Math.floor(n) - 0.5);
+          p.setXYZ(i, p.getX(i) * j, p.getY(i), p.getZ(i) * j);
+        }
+        geo.computeVertexNormals();
+        const m = new THREE.Mesh(geo, rockMat);
+        m.position.set(r.x, BASIN_BOTTOM + h / 2, r.z);
+        m.rotation.y = r.seed;
+        m.receiveShadow = true;
+        group.add(m);
+        this.rockMeshes.push(m);
+      }
+    };
+    addRocks(rocks);
     if (shelters.length) {
       this.shelterP ??= this.model('shelters').then((m) => prepareDecor(m.scene));
       this.shelterP.then((nodes) => {
@@ -814,6 +872,8 @@ export class ParkScene {
         const wl = node.userData.waterline ?? 0;
         const items = list.map((it) => ({ x: it.tx * T, z: it.ty * T, matrix: place(it.tx * T, it.y(wl), it.ty * T, it.rot, T * (it.k ?? 1)) }));
         group.add(chunkedInstances(node, items, 40, { base: node.parent }));
+        // in a basin, on its rock, up to where it stands
+        addRocks(list.filter((it) => it.wet).map((it) => ({ x: it.tx * T, z: it.ty * T, top: it.y(wl) + 0.05, r: 0.34 * T, seed: it.tx * 31 + it.ty * 17 })));
       }
     }).catch((err) => console.error(err));
   }
@@ -1209,6 +1269,9 @@ export class ParkScene {
 
   syncMonsters(dt) {
     const items = [];
+    const gdt = dt * (this.world.speed ?? 1);
+    this.divers ??= new Map();
+    if (this.divers.size > 200) this.divers.clear();
     for (const m of this.world.monsters.values()) {
       if (m.state !== 'enclosed' && m.state !== 'escaped') continue;
       const look = MONSTERS[m.speciesId];
@@ -1218,7 +1281,19 @@ export class ParkScene {
       if (!p) continue;
       const e = m.enclosureId && this.world.builder.enclosures.get(m.enclosureId);
       const inWater = e && HABITAT_FAMILY[e.habitat] === 'water';
-      const y3 = (look.hover ?? 0) - (inWater && look.sink ? look.sink * look.height : 0);
+      let y3 = (look.hover ?? 0) - (inWater && look.sink ? look.sink * look.height : 0);
+      // swimming for real in its deep basin: now and then it dives (src/render/dive.js), not where its tentacles
+      // would go through a tunnel's glass, nor while it goes into its shelter
+      let dive = 0;
+      if (inWater && look.sink) {
+        if (!this.divers.has(m.id)) this.divers.set(m.id, createDiver(Math.random));
+        const tube = [];
+        for (const t of this.world.builder.tunnels.values()) for (const c of t.tube) if (containsTile(e, c.tx, c.ty)) tube.push(c);
+        const deepest = Math.max(0, y3 - (BASIN_BOTTOM + 0.35)); // its tentacles (level with it) just over the bottom
+        const up = m.state !== 'enclosed' || !!entry?.sv?.stage || !!entry?.atShelter;
+        dive = stepDiver(this.divers.get(m.id), gdt, diveLimit(p.x, p.y, tube, T, deepest), Math.random, { surface: up });
+        y3 -= dive;
+      }
       items.push({
         id: m.id, kind: 'monster', h: look.height, x: p.x, y: p.y, y3, species: m.speciesId, walk: look.walk, idle: look.idle,
         visible: (entry?.hideK ?? 1) > 0.3, drive: entry?.sprite ? { sprite: entry.sprite, dir: entry.dir ?? 0 } : null,
@@ -1486,7 +1561,9 @@ export class ParkScene {
       this.ghost.renderOrder = 4;
       this.s3.add(this.ghost);
     }
-    const m4 = new THREE.Matrix4(), good = new THREE.Color(0x52b788), bad = new THREE.Color(0xe63946);
+    const m4 = new THREE.Matrix4(), bad = new THREE.Color(0xe63946);
+    // (blue: a tunnel being dug, the path tool's underground mode)
+    const good = new THREE.Color(cells?.under ? 0x3a9bdc : 0x52b788);
     for (let i = 0; i < n; i++) {
       const { tx, ty, ok } = cells[i];
       this.ghost.setMatrixAt(i, m4.makeTranslation(tx * T, 0.06, ty * T));

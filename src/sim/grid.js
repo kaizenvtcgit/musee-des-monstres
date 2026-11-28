@@ -2,7 +2,7 @@ export class Grid {
   constructor(w, h) {
     this.w = w;
     this.h = h;
-    this.tiles = Array.from({ length: w * h }, () => ({ ground: 'grass', occupant: null, bridge: null, stair: null }));
+    this.tiles = Array.from({ length: w * h }, () => ({ ground: 'grass', occupant: null, bridge: null, stair: null, tunnel: null, ramp: null }));
     this.version = 0; // bumped on every change, lets the renderer redraw lazily
   }
 
@@ -37,14 +37,29 @@ export class Grid {
     this.version++;
   }
 
-  // Whether someone may step from one tile to its neighbour as far as bridges go: onto or off a deck only
-  // from its own deck or its stairs (never through its railing, never from one bridge to another).
+  // A tunnel (its id, or null) under a water basin tile: the tile stays the enclosure's (the monsters swim
+  // above it) and becomes walkable for visitors and keepers (src/sim/tunnel.js).
+  setTunnel(tx, ty, id) {
+    this.getTile(tx, ty).tunnel = id;
+    this.version++;
+  }
+
+  // The ramp of a tunnel (its id): the path tile at one end of its tube, the only way in and out.
+  setRamp(tx, ty, id) {
+    this.getTile(tx, ty).ramp = id;
+    this.version++;
+  }
+
+  // Whether someone may step from one tile to its neighbour as far as bridges and tunnels go: onto or off a
+  // deck only from its own deck or its stairs (never through its railing, never from one bridge to another),
+  // into or out of a tube only from its own tube or its ramps.
   canStep(ax, ay, bx, by) {
     const a = this.getTile(ax, ay), b = this.getTile(bx, by);
     if (!a || !b) return false;
-    if (!a.bridge && !b.bridge) return true;
-    if (a.bridge && b.bridge) return a.bridge === b.bridge;
-    return b.bridge ? a.stair === b.bridge : b.stair === a.bridge;
+    const ca = a.bridge ?? a.tunnel ?? null, cb = b.bridge ?? b.tunnel ?? null;
+    if (!ca && !cb) return true;
+    if (ca && cb) return ca === cb;
+    return cb ? a.stair === cb || a.ramp === cb : b.stair === ca || b.ramp === ca;
   }
 
   isBridge(tx, ty) {
@@ -52,10 +67,15 @@ export class Grid {
     return !!t && !!t.bridge;
   }
 
-  // Where people walk: a path tile with nothing on it, or a bridge.
+  isTunnel(tx, ty) {
+    const t = this.getTile(tx, ty);
+    return !!t && !!t.tunnel;
+  }
+
+  // Where people walk: a path tile with nothing on it, a bridge or a tunnel.
   isWalkable(tx, ty) {
     const t = this.getTile(tx, ty);
-    return !!t && (!!t.bridge || (t.ground === 'path' && t.occupant === null));
+    return !!t && (!!t.bridge || !!t.tunnel || (t.ground === 'path' && t.occupant === null));
   }
 
   isFree(tx, ty) {

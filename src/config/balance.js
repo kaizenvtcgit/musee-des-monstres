@@ -13,6 +13,9 @@ export const BALANCE = {
   bridgeCostPerTile: 50, // per tile of deck (5 x a path)
   bridgeViewBonus: 0.25, // watching an enclosure from a bridge: that much more satisfaction
   bridgeDeckHeight: 3.9, // metres: the tallest monster (golem, 3.4 m) walks under it
+  tunnelCostPerTile: 80, // per tile of glass tube under a basin (8 x a path)
+  tunnelViewBonus: 0.5, // watching a basin from a tunnel under it: that much more satisfaction
+  tunnelFloor: -4.0, // metres: the floor of the tube, deep enough for its glass (2.4 m high) to stay under the kraken's tentacles
   parkingCost: 1500, // the car park in front of the entrance (src/sim/parking.js)
   parkingVisitorBonus: 1.3, // visitors come that much more often with it
   ticketPriceDefault: 20,

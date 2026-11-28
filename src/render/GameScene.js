@@ -13,6 +13,7 @@ import { enclosurePrice, shelterSize } from '../sim/build.js';
 import { t as tr } from '../i18n/index.js';
 import { faceToPath } from '../sim/facing.js';
 import { traceToward, checkBridge, pierTiles } from '../sim/bridge.js';
+import { checkTunnel } from '../sim/tunnel.js';
 import { BALANCE } from '../config/balance.js';
 import { Sounds } from './sound.js';
 import { ENCLOSURE_DECOR } from '../config/decor.js';
@@ -130,6 +131,8 @@ export class GameScene extends Phaser.Scene {
       const i = a?.isPlaying && a.currentAnim?.key.includes('-walk-') ? a.currentFrame.index - 1 : -1;
       entry.w.speed = fx.walkSpeed * (fx.walkPulse[i] ?? 1);
     }
+    // curious: visitors in a tunnel under its basin draw it over the glass now and then (src/sim/tunnel.js)
+    entry.w.lure = this.tunnelLure(e);
     const goal = entry.w.goal;
     stepWander(entry.w, others, bounds, dt, Math.random);
     // a new stroll: now and then a run (monsters with a run animation)
@@ -139,6 +142,18 @@ export class GameScene extends Phaser.Scene {
     }
     if (!entry.w.goal) entry.running = false;
     return { x: entry.w.x, y: entry.w.y };
+  }
+
+  // Where a visitor stands in a tunnel under this enclosure (tile units), or null.
+  tunnelLure(e) {
+    const { builder, visitors } = this.world;
+    if (!builder.tunnels.size) return null;
+    for (const t of builder.tunnels.values()) {
+      if (!t.tube.some((c) => containsTile(e, c.tx, c.ty))) continue;
+      const v = visitors.find((p) => t.tube.some((c) => c.tx === p.tile.tx && c.ty === p.tile.ty) && containsTile(e, p.tile.tx, p.tile.ty));
+      if (v) return { x: v.tile.tx, y: v.tile.ty };
+    }
+    return null;
   }
 
   // Now and then, a resting animated monster does something (flap its wings, look around...), then goes
@@ -419,7 +434,9 @@ export class GameScene extends Phaser.Scene {
     const b = world.builder;
     switch (this.tool.type) {
       case 'path':
-        if (this.pathStart) this.placePathLine(this.pathStart, tile);
+        // underground mode (src/sim/tunnel.js): a tunnel under a basin instead of a path
+        if (this.pathStart && this.tool.under) this.report(b.placeTunnel(this.pathStart, tile));
+        else if (this.pathStart) this.placePathLine(this.pathStart, tile);
         this.pathStart = null;
         this.ui.hint(null);
         break;
@@ -595,6 +612,21 @@ export class GameScene extends Phaser.Scene {
       const bad = new Set((r.bad ?? []).map((c) => `${c.tx},${c.ty}`));
       for (const c of this.bridgeTrace) diamondAt(c.tx, c.ty, r.ok || (!bad.has(`${c.tx},${c.ty}`) && bad.size > 0));
       if (r.ok) this.showCost(tr('cost.bridge', { n: r.deck.length, cost: fmtCost(r.cost) }), r.cost);
+      else this.ui.hint(tr(`error.${r.reason}`), true);
+      return cells;
+    }
+    if (type === 'path' && this.tool.under) {
+      // underground mode: the tunnel being dragged, blue (bad tiles red) with its price, or the reason
+      cells.under = true;
+      if (!this.pathStart) {
+        if (grid.inBounds(tile.tx, tile.ty)) diamondAt(tile.tx, tile.ty, grid.isWalkable(tile.tx, tile.ty) || grid.isFree(tile.tx, tile.ty));
+        this.ui.hint(tr('tool.tunnelHint'));
+        return cells;
+      }
+      const r = checkTunnel(grid, this.world.builder, this.pathStart, tile);
+      const bad = new Set((r.bad ?? []).map((c) => `${c.tx},${c.ty}`));
+      for (const c of r.line) if (grid.inBounds(c.tx, c.ty)) diamondAt(c.tx, c.ty, r.ok || (bad.size > 0 && !bad.has(`${c.tx},${c.ty}`)));
+      if (r.ok) this.showCost(tr('cost.tunnel', { n: r.tube.length, cost: fmtCost(r.cost) }), r.cost);
       else this.ui.hint(tr(`error.${r.reason}`), true);
       return cells;
     }
