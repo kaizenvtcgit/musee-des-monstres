@@ -143,6 +143,12 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
   (`models/blender/musee-decors.blend`, scène `MuseeShelters`) pour 3 × 3 cases, leurs matières précalculées en
   textures (couleur, relief, lueur), avec une vraie grotte creusée où le monstre entre. Le jeu les met à l'échelle
   de leur monstre (`SHELTER_MODEL_SCALE`, `src/render/shelterpath.js`).
+  L'abri du kraken n'est plus celui-là : c'est une grotte marine sculptée par le jeu (`src/render3d/seacave.js`) :
+  une roche escarpée (une forme décrite par une distance, bosselée et hérissée d'arêtes par du bruit, transformée en
+  surface par « marching cubes »), percée d'une arche qui plonge dans l'eau, en roche de bord de mer feuilletée
+  (ambientCG Rock022, plaquée selon ses trois faces), mouillée et verdie d'algues au ras de l'eau, plus claire sur le
+  dessus, noire au fond de la grotte, avec des algues pendantes (`tex/seacave-kelp.webp`, dessinées par
+  `scripts/3d/kelp-texture.py`), des coquillages et de l'écume à son pied.
 - `expedition-interior.glb.json` : l'aménagement de la tente d'expédition (plancher, table, lits de camp,
   caisses, œuf dans la paille, lampe), fait dans Blender (scène `TentInterior`) dans le repère du modèle de la tente,
   placé avec elle (`placeModel`, paramètre `inside`).
@@ -192,7 +198,7 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
   `pine_sapling_small`, banc `painted_wooden_bench`, lampadaire `street_lamp_01`, poubelle `metal_trash_can`,
   arbuste `shrub_03`, pot `potted_plant_02`, jardinière `planter_box_01`, de [Poly Haven](https://polyhaven.com)
   (licence CC0), allégés avec gltf-transform.
-- Sols : textures photo de [ambientCG](https://ambientcg.com) (licence CC0) — pelouse Grass004, allées PavingStones070, enclos Lava003, Tiles093, Ground068, Snow013, Ground110, Ground111, Ground071, PavingStones138, Rock012, Snow015, Snow008A ; labyrinthe : gravier Gravel023, pierres du mur du minotaure Bricks100, et la haie composée par `scripts/3d/hedge-texture.py` avec les feuilles photographiées LeafSet022 et LeafSet024.
+- Sols : textures photo de [ambientCG](https://ambientcg.com) (licence CC0) — pelouse Grass004, allées PavingStones070, enclos Lava003, Tiles093, Ground068, Snow013, Ground110, Ground111, Ground071, PavingStones138, Rock012, Snow015, Snow008A ; abri du kraken : roche Rock022 ; labyrinthe : gravier Gravel023, pierres du mur du minotaure Bricks100, et la haie composée par `scripts/3d/hedge-texture.py` avec les feuilles photographiées LeafSet022 et LeafSet024.
 - Visiteurs et gardiens : packs « Ultimate Modular Men / Women » de [Quaternius](https://quaternius.com) (licence CC0).
 - Voitures du parking : « [Cars Pack](https://quaternius.com/packs/cars.html) » de Quaternius (licence CC0),
   originaux dans `models/cars/`.

@@ -30,6 +30,7 @@ import { personDepth } from '../sim/tunnel.js';
 import { createDiver, stepDiver, diveLimit } from '../render/dive.js';
 import { buildFeedingPlatform } from './feeding3d.js';
 import { buildLabyrinth, dressLabyrinth } from './labyrinth3d.js';
+import { seaCave } from './seacave.js';
 import { layoutOf, platformHeightAt, showState } from '../sim/feeding.js';
 import { showKraken, keeperRoute, keeperTime } from '../render/feedingshow.js';
 import { antiTile, lavaChannels, reliefGeometry, pathFringe, wallShade, groundDetails } from './grounds.js';
@@ -885,9 +886,10 @@ export class ParkScene {
       this.shelterP.then((nodes) => {
         if (this.decorGroup !== group) return; // rebuilt meanwhile
         for (const it of shelters) {
-          const node = nodes.get(it.name);
-          if (!node) continue;
-          const obj = node.clone(true);
+          // the kraken's: a sea cave sculpted in src/render3d/seacave.js (the model's is left)
+          const node = it.name === 'shelter-water' ? null : nodes.get(it.name);
+          if (!node && it.name !== 'shelter-water') continue;
+          const obj = node ? node.clone(true) : seaCave((n, c) => this.tex(n, c));
           obj.position.set(it.tx * T, it.y(0), it.ty * T);
           obj.scale.setScalar(T * it.k);
           obj.rotation.y = it.rot;
