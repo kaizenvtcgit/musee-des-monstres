@@ -3,7 +3,7 @@ import { Grid } from '../../src/sim/grid.js';
 import { Wallet } from '../../src/sim/wallet.js';
 import { Builder } from '../../src/sim/build.js';
 import { turnOffset } from '../../src/sim/facing.js';
-import { platformLayout, checkPlatform, autoPlatformRot, platformEnclosure, platformHeightAt, updateFeedingShows, showState, underPontoon, showIssue } from '../../src/sim/feeding.js';
+import { platformLayout, watchSpots, SPOT_STEP, checkPlatform, autoPlatformRot, platformEnclosure, platformHeightAt, updateFeedingShows, showState, underPontoon, showIssue } from '../../src/sim/feeding.js';
 import { checkBridge } from '../../src/sim/bridge.js';
 import { checkTunnel } from '../../src/sim/tunnel.js';
 import { findPath, findNearest } from '../../src/sim/pathfinding.js';
@@ -471,6 +471,49 @@ describe('the feeding show', () => {
     expect(v.showCall ?? null).toBe(null);
     expect(v.target?.kind).not.toBe('show');
     expect([...c.monsters.values()][0].hunger).toBe(80);
+  });
+
+  it('its visitors each get their own spot along the railing, front row first, and step to it', () => {
+    const s = show({ krakens: [{ hunger: 80 }], size: 40 });
+    const front = keys(platformLayout(5, 11, 0).watch);
+    let n = 0;
+    s.ctx.rng = () => (n = (n * 7 + 3) % 10) / 10; // (spread out along the rows)
+    const crowd = Array.from({ length: 20 }, () => createVisitor({ tx: 2, ty: 9 }));
+    s.ctx.visitors.push(...crowd);
+    s.run(151, 'feedingSoon');
+    expect(crowd.every((v) => v.target?.kind === 'show')).toBe(true);
+    const spots = crowd.map((v) => v.target.spot);
+    expect(new Set(spots.map((p) => p.i)).size).toBe(20); // nobody shares
+    for (const v of crowd) expect(front).toContain(key(v.target.tile));
+    // the railing's row filled up first (12 there), then the next
+    const all = watchSpots(s.b);
+    expect(spots.filter((p) => all[p.i].row === 0)).toHaveLength(all.filter((p) => p.row === 0).length);
+    for (let i = 0; i < spots.length; i++) {
+      for (let j = i + 1; j < spots.length; j++) {
+        expect(Math.hypot(spots[i].x - spots[j].x, spots[i].y - spots[j].y)).toBeGreaterThan(SPOT_STEP * 0.49);
+      }
+    }
+    s.clock.moveVisitors = true;
+    s.run(60, 'feedingStart');
+    s.run(3);
+    for (const v of crowd) {
+      expect(v.state).toBe('watching');
+      expect(v.pos.x).toBeCloseTo(v.target.spot.x, 5);
+      expect(v.pos.y).toBeCloseTo(v.target.spot.y, 5);
+    }
+  });
+
+  it('its spots turn with it, on the tiles of its front row', () => {
+    for (const rot of [0, 1, 2, 3]) {
+      const lay = platformLayout(5, 11, rot);
+      const b = { x0: lay.rect.x0, y0: lay.rect.y0, x1: lay.rect.x1, y1: lay.rect.y1, rot };
+      const front = keys(lay.watch);
+      for (const p of watchSpots(b)) {
+        expect(front).toContain(key(p.tile));
+        expect(Math.abs(p.x - p.tile.tx)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(p.y - p.tile.ty)).toBeLessThanOrEqual(0.5);
+      }
+    }
   });
 
   it('a visitor near it comes to watch from its front row, and is happier at the end; one far away does not', () => {

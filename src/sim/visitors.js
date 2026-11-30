@@ -87,6 +87,8 @@ export function updateVisitor(v, ctx, dt) {
   decorationBonus(v, ctx, dt);
 
   if (v.state === 'watching' || v.state === 'shopping') {
+    // at a feeding show: on its tile, it steps to its own spot along the railing (src/sim/feeding.js goToShow)
+    if (v.target?.kind === 'show' && v.target.spot) walkStraight(v, v.target.spot, dt);
     v.timer -= dt;
     if (v.timer <= 0) {
       v.state = 'walking';

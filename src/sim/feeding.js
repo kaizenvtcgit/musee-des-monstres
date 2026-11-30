@@ -213,10 +213,42 @@ export function leaveShow(v) {
   v.showCall = null;
 }
 
-// The visitor called to a show heads to it (one of the tiles of its front row).
+// Where the visitors of a show stand (local tiles, fractional): along the railing over the basin, on the three
+// tiles of the front row on their side (dx -2.5 .. 0.5 between the end railing, its lantern, and the middle one), a step apart,
+// in three rows, each one a half step aside from the one before so that those behind see between those in front.
+export const SPOT_STEP = 0.24; // 0.6 m
+const SPOT_ROWS = [0.28, 0.0, -0.28]; // dy: against the railing (the front edge, about +0.43), then behind
+export const WATCH_SPOTS = SPOT_ROWS.flatMap((dy, row) => {
+  const out = [];
+  for (let x = -2.3 + (row % 2) * (SPOT_STEP / 2); x <= 0.38; x += SPOT_STEP) out.push({ dx: x, dy, row });
+  return out;
+});
+
+// The spots of platform `b` in world tiles, in order of preference (front row first): { x, y, tile, row }.
+export function watchSpots(b) {
+  const a = platformAnchor(b);
+  return WATCH_SPOTS.map(({ dx, dy, row }) => {
+    const o = turnOffset(dx, dy, b.rot ?? 0);
+    const t = turnOffset(Math.round(dx), 0, b.rot ?? 0);
+    return { x: a.tx + o.dx, y: a.ty + o.dy, tile: { tx: a.tx + t.dx, ty: a.ty + t.dy }, row };
+  });
+}
+
+// The visitor called to a show heads to it: to a free spot along the railing (the nearest row to it with room,
+// anywhere along it), on its tile of the front row.
 export function goToShow(v, ctx, b) {
-  const spots = layoutOf(b).watch;
-  v.target = { kind: 'show', id: b.id, tile: spots[Math.floor(ctx.rng() * spots.length)] };
+  const spots = watchSpots(b);
+  const taken = new Set();
+  for (const o of ctx.visitors ?? []) {
+    if (o !== v && o.target?.kind === 'show' && o.target.id === b.id && o.target.spot) taken.add(o.target.spot.i);
+  }
+  let free = spots.map((s, i) => ({ ...s, i })).filter((s) => !taken.has(s.i));
+  if (free.length) {
+    const row = Math.min(...free.map((s) => s.row));
+    free = free.filter((s) => s.row === row);
+  } else free = spots.map((s, i) => ({ ...s, i })); // (a crowd: some share)
+  const s = free[Math.floor(ctx.rng() * free.length)];
+  v.target = { kind: 'show', id: b.id, tile: s.tile, spot: { x: s.x, y: s.y, i: s.i } };
   v.path = null;
 }
 

@@ -1199,9 +1199,10 @@ export class ParkScene {
       e.obj.visible = it.visible !== false;
       e.moving = (e.moving ?? 0) * 0.8 + (speed > 0.15 ? 0.2 : 0);
       if (it.drive?.sprite.anims?.currentAnim) {
-        this.followAnimation(e, it.drive, d > 0.002 ? Math.atan2(dx, dz) : null, dt, it.swims);
+        this.followAnimation(e, it.drive, d > 0.002 ? Math.atan2(dx, dz) : it.face ?? null, dt, it.swims);
       } else {
         if (d > 0.002) this.turnTo(e, Math.atan2(dx, dz), dt);
+        else if (it.face != null) this.turnTo(e, it.face, dt);
         this.play(e, e.moving > 0.5 ? it.walk : it.idle);
         if (e.actions?.[it.walk]) e.actions[it.walk].timeScale = it.walkScale ?? 1;
       }
@@ -1467,13 +1468,23 @@ export class ParkScene {
     for (const v of this.world.visitors) {
       if (v.state === 'gone' || !v.pos || !near(v.pos.x, v.pos.y)) continue;
       const k = [...v.id].reduce((s, c) => s * 31 + c.charCodeAt(0), 7) >>> 0;
-      items.push({ id: v.id, kind: 'visitor', x: v.pos.x, y: v.pos.y, y3: this.heightOf(v), model: this.modelOf({ kind: 'visitor', id: v.id }), walk: v.state === 'fleeing' ? 'Run' : 'Walk', idle: 'Idle', h: 1.62 + (k % 7) * 0.04, ...this.follow(v.id) });
+      items.push({ id: v.id, kind: 'visitor', x: v.pos.x, y: v.pos.y, y3: this.heightOf(v), model: this.modelOf({ kind: 'visitor', id: v.id }), walk: v.state === 'fleeing' ? 'Run' : 'Walk', idle: 'Idle', h: 1.62 + (k % 7) * 0.04, face: this.showFacing(v), ...this.follow(v.id) });
     }
     for (const kp of this.world.keepers) {
       if (!kp.pos || !near(kp.pos.x, kp.pos.y)) continue;
       items.push({ id: kp.id, kind: 'keeper', x: kp.pos.x, y: kp.pos.y, y3: this.heightOf(kp), model: KEEPER_MODEL, walk: kp.state === 'chasing' ? 'Run' : 'Walk', idle: 'Idle', h: 1.8, ...this.follow(kp.id), icon: kp.state === 'chasing' ? 'bubble-alert' : null });
     }
     this.sync(this.people, items, (it) => this.spawn(it.model, it.h), dt);
+  }
+
+  // Which way a visitor at its spot of a feeding show looks (radians, as turnTo): at the basket (null otherwise).
+  showFacing(v) {
+    const spot = v.state === 'watching' && v.target?.kind === 'show' ? v.target.spot : null;
+    if (!spot || Math.hypot(v.pos.x - spot.x, v.pos.y - spot.y) > 0.01) return null;
+    const b = this.world.builder.buildings.get(v.target.id);
+    if (!b) return null;
+    const { basket } = layoutOf(b);
+    return Math.atan2(basket.x - v.pos.x, basket.y - v.pos.y);
   }
 
   // The vendor behind the counter of each snack stand (src/assets/3d/vendor-snack.glb.json, its clips:
