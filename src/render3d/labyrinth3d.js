@@ -15,6 +15,7 @@ const LIFT = 0.05; // m
 export const WALL_RAISE = 1.9;
 const HEDGE_TEX_M = 1.3; // m of hedge per copy of its leaves (src/assets/3d/tex/maze-hedge*, scripts/3d/hedge-texture.py)
 const GRAVEL_TEX_M = 2.0; // m of gravel per copy of its texture
+const STONE_TEX_M = 1.8; // m of wall per copy of its stones
 
 // Texture coordinates for a mesh of axis-aligned blocks, in metres of the model: each face takes the two axes it
 // lies along (a wall's side: along it and up; a top: x and z), `per` metres for one copy of the texture.
@@ -87,6 +88,7 @@ export function hedgeGeometry(height) {
       const c = line.slice(3 * i + 1, 3 * i + 3);
       if (c === '  ' || open.has(`h,${i},${j}`)) continue;
       const z = zb(j), x0 = xb(i), x1 = xb(i + 1);
+      if (j === 1) continue; // (between the minotaur's corridor and the maze: stone, see stoneGeometry)
       if (c === 'GG') {
         const mid = (x0 + x1) / 2;
         block(x0, z, mid - GRILLE_GAP / 2 - HEDGE_THICK / 2, z);
@@ -104,6 +106,51 @@ export function hedgeGeometry(height) {
   const merged = mergeGeometries(parts);
   for (const p of parts) p.dispose();
   return clip(merged);
+}
+
+const STONE_THICK = 0.6; // m: the wall between the minotaur's corridor and the maze
+const POST = 0.8; // m across: the pillars on each side of its grilles
+
+// The stone wall between the minotaur's corridor and the maze (the plan's line under its first row), sturdier than
+// a hedge: a wall as high as the hedges, its grilles in openings framed by square pillars a little higher, each
+// wall and pillar with a flat coping stone on top. In the model's frame.
+export function stoneGeometry(height) {
+  const z = cellZ(1) - H_HALF;
+  const x0 = cellX(0) - H_HALF - HEDGE_THICK / 2, x1 = cellX(MAZE_COLS - 1) + H_HALF + HEDGE_THICK / 2;
+  const line = MAZE_MAP[2];
+  const gaps = []; // [from, to] along x, for each grille
+  for (let i = 0; i < MAZE_COLS; i++) {
+    if (line.slice(3 * i + 1, 3 * i + 3) !== 'GG') continue;
+    const mid = cellX(i);
+    gaps.push([mid - GRILLE_GAP / 2, mid + GRILLE_GAP / 2]);
+  }
+  const parts = [];
+  const box = (ax, bx, h, d, y0 = 0) => {
+    const g = new THREE.BoxGeometry(bx - ax, h, d);
+    g.translate((ax + bx) / 2, y0 + h / 2, z);
+    parts.push(g);
+  };
+  const cap = 0.12;
+  // the wall itself, between the pillars
+  let from = x0;
+  for (const [a, b] of gaps) {
+    box(from, a - POST, height - cap, STONE_THICK);
+    box(from - 0.04, a - POST + 0.04, cap, STONE_THICK + 0.1, height - cap);
+    from = b + POST;
+  }
+  box(from, x1, height - cap, STONE_THICK);
+  box(from - 0.04, x1 + 0.04, cap, STONE_THICK + 0.1, height - cap);
+  // the pillars on each side of each grille, a little higher, with their own caps
+  for (const [a, b] of gaps) {
+    for (const [p0, p1] of [[a - POST, a], [b, b + POST]]) {
+      box(p0, p1, height + 0.15, POST);
+      box(p0 - 0.06, p1 + 0.06, cap + 0.02, POST + 0.12, height + 0.15);
+    }
+  }
+  const g = mergeGeometries(parts.map((p) => p.toNonIndexed()));
+  for (const p of parts) p.dispose();
+  g.deleteAttribute('uv');
+  return g;
 }
 
 // Value noise in 3D (0 .. 1), smooth, from a position in metres.
@@ -224,6 +271,15 @@ export function dressLabyrinth(root, tex) {
   boxUv(wall, new THREE.Matrix4(), HEDGE_TEX_M);
   hedgeShade(wall, new THREE.Matrix4(), top);
   root.add(wall);
+  // the stone wall between the minotaur's corridor and the maze (irregular stones: tex/maze-wall*, ambientCG
+  // Bricks100), sturdier than a hedge
+  const stone = new THREE.Mesh(stoneGeometry(top), new THREE.MeshStandardMaterial({
+    name: 'Pierre', color: tex ? 0xd8d0c0 : 0x9a8c74, roughness: 1, metalness: 0, aoMapIntensity: 0.9,
+    normalScale: new THREE.Vector2(1.4, 1.4), ...look('wall'),
+  }));
+  stone.name = 'Mur_Minotaure';
+  boxUv(stone, new THREE.Matrix4(), STONE_TEX_M);
+  root.add(stone);
   // and its tufts sticking out (fewer on modest devices: tex says so with lowTex)
   if (tex) {
     const sprig = new THREE.MeshStandardMaterial({

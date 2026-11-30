@@ -168,7 +168,9 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
   à partir de son plan (`hedgeGeometry`, `src/render3d/labyrinth3d.js`) puis bosselée comme une taille à la main
   (`clip`), plus claire par plaques et sur le dessus, hérissée de touffes de feuilles (`hedgeSprigs`,
   `tex/maze-hedge-sprig.webp`), les murs de pierre du modèle cachés ; ses
-  dalles deviennent une allée de gravier ; ses grilles de fer restent, dans une trouée de la haie. La texture de la
+  dalles deviennent une allée de gravier ; ses grilles de fer restent. Entre le couloir du minotaure et le labyrinthe, le mur
+  est en pierre, plus solide (`stoneGeometry` : pierres irrégulières `tex/maze-wall*`, piliers de part et d'autre des
+  grilles, couvertines sur le dessus). La texture de la
   haie (`tex/maze-hedge*`) est composée par `python3 scripts/3d/hedge-texture.py` à partir de vraies feuilles
   photographiées (ambientCG LeafSet022 et LeafSet024) : des milliers, tournées et empilées en profondeur, avec leur
   relief, les creux sombres entre elles ; le gravier vient aussi d'ambientCG. Refait par
@@ -188,7 +190,7 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
   `pine_sapling_small`, banc `painted_wooden_bench`, lampadaire `street_lamp_01`, poubelle `metal_trash_can`,
   arbuste `shrub_03`, pot `potted_plant_02`, jardinière `planter_box_01`, de [Poly Haven](https://polyhaven.com)
   (licence CC0), allégés avec gltf-transform.
-- Sols : textures photo de [ambientCG](https://ambientcg.com) (licence CC0) — pelouse Grass004, allées PavingStones070, enclos Lava003, Tiles093, Ground068, Snow013, Ground110, Ground111, Ground071, PavingStones138, Rock012, Snow015, Snow008A ; labyrinthe : gravier Gravel023, et la haie composée par `scripts/3d/hedge-texture.py` avec les feuilles photographiées LeafSet022 et LeafSet024.
+- Sols : textures photo de [ambientCG](https://ambientcg.com) (licence CC0) — pelouse Grass004, allées PavingStones070, enclos Lava003, Tiles093, Ground068, Snow013, Ground110, Ground111, Ground071, PavingStones138, Rock012, Snow015, Snow008A ; labyrinthe : gravier Gravel023, pierres du mur du minotaure Bricks100, et la haie composée par `scripts/3d/hedge-texture.py` avec les feuilles photographiées LeafSet022 et LeafSet024.
 - Visiteurs et gardiens : packs « Ultimate Modular Men / Women » de [Quaternius](https://quaternius.com) (licence CC0).
 - Voitures du parking : « [Cars Pack](https://quaternius.com/packs/cars.html) » de Quaternius (licence CC0),
   originaux dans `models/cars/`.
