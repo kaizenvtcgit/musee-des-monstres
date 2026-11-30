@@ -5,13 +5,15 @@
 // The model (src/assets/3d/feeding.glb.json, models/feeding) has seven roots, each part in the frame of the decor:
 // Decor (the platform, +z toward the water, its pontoon on +x), Bati (the winch's frame, standing on y = 0, its
 // empties Ancrage_Tambour and Sortie_Chaine), Treuil (drum and cranks, centred on the drum's axis, along x),
-// Chaine (Chaine_Suspendue: 1 m hanging from y = 0 down; Chaine_Tambour: wound on the drum), Panier (the basket
-// hanging from y = 0, with its fish), Poissons (loose fish, not used) and Portillon (the staff gate over the service
+// Chaine (Chaine_Suspendue, Chaine_Tambour: only their metal is used, the chain is made link by link in
+// src/render3d/winch-chain.js), Panier (the basket hanging from y = 0, its fish all lying the same way: replaced by
+// a heap of the loose fish), Poissons (three loose fish) and Portillon (the staff gate over the service
 // stairs, its leaf Battant turning round the hinge post).
 import * as THREE from 'three';
 import { quarterAngle } from '../sim/facing.js';
 import { BALANCE } from '../config/balance.js';
 import { showPose } from '../render/feedingshow.js';
+import { buildWinchChain } from './winch-chain.js';
 
 export const FEEDING_SCALE = 1.19; // the whole model, every part
 export const FEEDING_SHIFT = 0.43; // m: the decor moved toward the water in its footprint (the foot of the stairs on its back edge)
@@ -27,73 +29,6 @@ const KEEPER_ROUTE = [
 ];
 // the staff gate's leaf (models/feeding/kraken_portillon: hinged on the post at x 2.31) swings onto the deck
 const GATE_OPEN = Math.PI * 0.47;
-
-// The way the chain goes from the drum to the pulley, along the frame (Bati frame, measured on the model): it leaves
-// the front of the wound chain (radius 0.195 round Ancrage_Tambour), climbs just behind the mast (its back face at
-// z 0.178), turns over a small guide sheave on top of the mast, runs on the top of the beam (y 1.505) and goes round
-// the pulley (Poulie_Mobile, its groove 0.092 round (y 1.425, z 0.913)) down to Sortie_Chaine.
-const GUIDE = { y: 1.457, z: 0.175, r: 0.06 }; // the guide sheave on top of the mast (its centre, the chain's radius round it)
-const PULLEY = { y: 1.425, z: 0.913, r: 0.092 };
-const LEAVE = { y: 0.43, z: -0.08 + 0.195 }; // where the chain leaves the drum (its front, level with the axle)
-const LINK = 0.03; // m from one link to the next
-
-// The points of the chain's way, in the Bati frame (x = 0).
-function chainPath() {
-  const pts = [];
-  const line = (y0, z0, y1, z1) => {
-    const n = Math.max(1, Math.round(Math.hypot(y1 - y0, z1 - z0) / 0.05));
-    for (let i = 0; i < n; i++) pts.push(new THREE.Vector3(0, y0 + ((y1 - y0) * i) / n, z0 + ((z1 - z0) * i) / n));
-  };
-  // a quarter round a wheel (cy, cz, r) from angle a0 to a1 (0: toward -z, PI/2: up, PI: toward +z)
-  const arc = (c, a0, a1) => {
-    for (let i = 0; i < 8; i++) {
-      const a = a0 + ((a1 - a0) * i) / 8;
-      pts.push(new THREE.Vector3(0, c.y + c.r * Math.sin(a), c.z - c.r * Math.cos(a)));
-    }
-  };
-  line(LEAVE.y, LEAVE.z, GUIDE.y, GUIDE.z - GUIDE.r);
-  arc(GUIDE, 0, Math.PI / 2);
-  line(GUIDE.y + GUIDE.r, GUIDE.z, PULLEY.y + PULLEY.r, PULLEY.z);
-  arc(PULLEY, Math.PI / 2, Math.PI);
-  pts.push(new THREE.Vector3(0, PULLEY.y, PULLEY.z + PULLEY.r));
-  return new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.1);
-}
-
-// The links of that chain (one instanced mesh, `material`: the hanging chain's), every other one turned a quarter
-// round the chain, like the real one; and the guide sheave it runs over (`metal`: the pulley's).
-function chainToPulley(material, metal) {
-  const group = new THREE.Group();
-  const curve = chainPath();
-  const n = Math.floor(curve.getLength() / LINK);
-  const link = new THREE.TorusGeometry(0.0115, 0.0042, 5, 10);
-  link.scale(1, 1.55, 1); // an oval link along y
-  const links = new THREE.InstancedMesh(link, material, n);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), twist = new THREE.Quaternion();
-  const up = new THREE.Vector3(0, 1, 0), along = new THREE.Vector3(0, 1, 0);
-  for (let i = 0; i < n; i++) {
-    const u = (i + 0.5) / n;
-    curve.getTangentAt(u, along);
-    q.setFromUnitVectors(up, along);
-    twist.setFromAxisAngle(up, i % 2 ? Math.PI / 2 : 0);
-    m.compose(curve.getPointAt(u), q.multiply(twist), new THREE.Vector3(1, 1, 1));
-    links.setMatrixAt(i, m);
-  }
-  links.castShadow = true;
-  links.name = 'Chaine_Vers_Poulie';
-  group.add(links);
-  // the guide sheave: a grooved wheel between two cheeks, on the top of the mast, turning round x
-  const wheel = new THREE.Mesh(new THREE.CylinderGeometry(GUIDE.r - 0.008, GUIDE.r - 0.008, 0.034, 20).rotateZ(Math.PI / 2), metal);
-  const cheek = new THREE.BoxGeometry(0.012, 0.1, 0.13);
-  for (const x of [-0.03, 0.03]) {
-    const c = new THREE.Mesh(cheek, metal);
-    c.position.set(x, GUIDE.y - 0.01, GUIDE.z + 0.02);
-    group.add(c);
-  }
-  wheel.position.set(0, GUIDE.y, GUIDE.z);
-  group.add(wheel);
-  group.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
-  return group;
-}
 
 // The fish in the basket, laid in a heap, each its own way (in the basket's frame, hanging from y = 0, its bottom
 // at about -0.56): [x, y, z, turn round y, on which side (0 / PI), tilt]. The model's fish lie on their side,
@@ -160,10 +95,7 @@ export function buildFeedingPlatform(template, b, layout, T = 2.5, bottom = -4.2
   const decor = rootOf(scene, 'Decor'), bati = rootOf(scene, 'Bati'), treuil = rootOf(scene, 'Treuil');
   const chaine = rootOf(scene, 'Chaine'), panier = rootOf(scene, 'Panier'), loose = rootOf(scene, 'Poissons');
   const anchor = bati?.getObjectByName('Ancrage_Tambour'), exit = bati?.getObjectByName('Sortie_Chaine');
-  const hanging = chaine?.getObjectByName('Chaine_Suspendue'), wound = chaine?.getObjectByName('Chaine_Tambour');
-  // the hanging chain's length in the model (1 m), measured before it is moved (its root at the origin)
-  const hb = hanging ? new THREE.Box3().setFromObject(hanging) : null;
-  const len0 = hb && !hb.isEmpty() ? Math.max(1e-3, hb.max.y - hb.min.y) : 1;
+  const hanging = chaine?.getObjectByName('Chaine_Suspendue');
 
   // its centre on the local (-0.5, -0.5) of the platform (the middle of its 4 x 2 tiles), turned with it
   const outer = new THREE.Group();
@@ -183,26 +115,32 @@ export function buildFeedingPlatform(template, b, layout, T = 2.5, bottom = -4.2
     bati.position.copy(PLATE); // its +z toward the water, like the decor's
     inner.add(bati);
   }
-  // the drum and its cranks on their anchor, the chain wound on the drum turning with them
+  // the drum and its cranks on their anchor
   if (treuil && anchor) {
     treuil.position.set(0, 0, 0);
     anchor.add(treuil);
-    if (wound) treuil.add(wound);
   }
-  // under the pulley where the chain leaves: the hanging chain (stretched to its length) and the basket at its end
-  const hang = new THREE.Group();
-  if (exit) {
-    exit.add(hang);
-    if (hanging) hang.add(hanging);
-    if (panier) {
-      panier.position.set(0, 0, 0);
-      exit.add(panier);
-    }
+  // the basket under the pulley where the chain leaves it
+  if (exit && panier) {
+    panier.position.set(0, 0, 0);
+    exit.add(panier);
   }
-  // the chain from the drum to the pulley, along the frame (the same metal as the hanging chain and the pulley)
+  // the chain, link by link, from the drum round which it is wound to the basket (src/render3d/winch-chain.js):
+  // made for the basin's depth on the first update, in the metal of the model's chain (whose meshes are left out)
   const chainMat = hanging?.material ?? new THREE.MeshStandardMaterial({ color: 0x444a50, metalness: 0.8, roughness: 0.4 });
   const pulley = bati?.getObjectByName('Poulie_Mobile');
-  if (bati) bati.add(chainToPulley(chainMat, pulley?.material ?? chainMat));
+  let winch = null, winchMax = 0;
+  function chainFor(maxOut) {
+    if (winch && maxOut <= winchMax) return winch;
+    if (winch) {
+      winch.group.removeFromParent();
+      winch.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+    }
+    winchMax = maxOut + 0.5;
+    winch = buildWinchChain(chainMat, pulley?.material ?? chainMat, winchMax, { drum: treuil, pulley });
+    bati?.add(winch.group);
+    return winch;
+  }
   // the fish in the basket, in a heap rather than the model's, all lying the same way
   const modelFish = panier ? childOf(panier, 'Poissons') : null;
   const fish = (panier && fishHeap(loose)) || modelFish;
@@ -240,9 +178,8 @@ export function buildFeedingPlatform(template, b, layout, T = 2.5, bottom = -4.2
   function update(t, drop) {
     const pose = showPose(t, drop);
     const L = pose.chainLen / FEEDING_SCALE; // in the model
-    // (paying out: the chain leaves the front of the drum going up, so its front turns up, its top away from the water)
-    if (treuil) treuil.rotation.x = -pose.crankAngle;
-    hang.scale.set(1, Math.max(1e-3, L / len0), 1);
+    // the links slide along the chain's way, the drum and the wheels turn with them
+    chainFor(Math.max(L, drop / FEEDING_SCALE)).update(L);
     if (panier) panier.position.y = -L;
     if (fish) fish.visible = pose.fish;
     return pose;
