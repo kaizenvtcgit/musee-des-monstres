@@ -210,8 +210,8 @@ export function dressLabyrinth(root, tex) {
     aoMap: tex(`maze-${kind}-r`, false),
   } : {});
   const hedge = new THREE.MeshStandardMaterial({
-    name: 'Haie', color: tex ? 0xffffff : 0x2f5a22, roughness: 1, metalness: 0, vertexColors: true,
-    aoMapIntensity: 1, normalScale: new THREE.Vector2(1.6, 1.6), ...look('hedge'),
+    name: 'Haie', color: tex ? 0x8c9c7c : 0x2f5a22, roughness: 1, metalness: 0, vertexColors: true,
+    aoMapIntensity: 1, normalScale: new THREE.Vector2(2.2, 2.2), ...look('hedge'),
   });
   const gravel = new THREE.MeshStandardMaterial({
     name: 'Gravier', color: tex ? 0xb4aa96 : 0xa09680, roughness: 1, metalness: 0,
@@ -227,7 +227,7 @@ export function dressLabyrinth(root, tex) {
   // and its tufts sticking out (fewer on modest devices: tex says so with lowTex)
   if (tex) {
     const sprig = new THREE.MeshStandardMaterial({
-      name: 'Brins', map: tex('maze-hedge-sprig'), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85,
+      name: 'Brins', map: tex('maze-hedge-sprig'), color: 0xa4b498, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8,
     });
     let seed = 1;
     const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
