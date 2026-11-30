@@ -28,6 +28,106 @@ const KEEPER_ROUTE = [
 // the staff gate's leaf (models/feeding/kraken_portillon: hinged on the post at x 2.31) swings onto the deck
 const GATE_OPEN = Math.PI * 0.47;
 
+// The way the chain goes from the drum to the pulley, along the frame (Bati frame, measured on the model): it leaves
+// the front of the wound chain (radius 0.195 round Ancrage_Tambour), climbs just behind the mast (its back face at
+// z 0.178), turns over a small guide sheave on top of the mast, runs on the top of the beam (y 1.505) and goes round
+// the pulley (Poulie_Mobile, its groove 0.092 round (y 1.425, z 0.913)) down to Sortie_Chaine.
+const GUIDE = { y: 1.457, z: 0.175, r: 0.06 }; // the guide sheave on top of the mast (its centre, the chain's radius round it)
+const PULLEY = { y: 1.425, z: 0.913, r: 0.092 };
+const LEAVE = { y: 0.43, z: -0.08 + 0.195 }; // where the chain leaves the drum (its front, level with the axle)
+const LINK = 0.03; // m from one link to the next
+
+// The points of the chain's way, in the Bati frame (x = 0).
+function chainPath() {
+  const pts = [];
+  const line = (y0, z0, y1, z1) => {
+    const n = Math.max(1, Math.round(Math.hypot(y1 - y0, z1 - z0) / 0.05));
+    for (let i = 0; i < n; i++) pts.push(new THREE.Vector3(0, y0 + ((y1 - y0) * i) / n, z0 + ((z1 - z0) * i) / n));
+  };
+  // a quarter round a wheel (cy, cz, r) from angle a0 to a1 (0: toward -z, PI/2: up, PI: toward +z)
+  const arc = (c, a0, a1) => {
+    for (let i = 0; i < 8; i++) {
+      const a = a0 + ((a1 - a0) * i) / 8;
+      pts.push(new THREE.Vector3(0, c.y + c.r * Math.sin(a), c.z - c.r * Math.cos(a)));
+    }
+  };
+  line(LEAVE.y, LEAVE.z, GUIDE.y, GUIDE.z - GUIDE.r);
+  arc(GUIDE, 0, Math.PI / 2);
+  line(GUIDE.y + GUIDE.r, GUIDE.z, PULLEY.y + PULLEY.r, PULLEY.z);
+  arc(PULLEY, Math.PI / 2, Math.PI);
+  pts.push(new THREE.Vector3(0, PULLEY.y, PULLEY.z + PULLEY.r));
+  return new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.1);
+}
+
+// The links of that chain (one instanced mesh, `material`: the hanging chain's), every other one turned a quarter
+// round the chain, like the real one; and the guide sheave it runs over (`metal`: the pulley's).
+function chainToPulley(material, metal) {
+  const group = new THREE.Group();
+  const curve = chainPath();
+  const n = Math.floor(curve.getLength() / LINK);
+  const link = new THREE.TorusGeometry(0.0115, 0.0042, 5, 10);
+  link.scale(1, 1.55, 1); // an oval link along y
+  const links = new THREE.InstancedMesh(link, material, n);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), twist = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0), along = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < n; i++) {
+    const u = (i + 0.5) / n;
+    curve.getTangentAt(u, along);
+    q.setFromUnitVectors(up, along);
+    twist.setFromAxisAngle(up, i % 2 ? Math.PI / 2 : 0);
+    m.compose(curve.getPointAt(u), q.multiply(twist), new THREE.Vector3(1, 1, 1));
+    links.setMatrixAt(i, m);
+  }
+  links.castShadow = true;
+  links.name = 'Chaine_Vers_Poulie';
+  group.add(links);
+  // the guide sheave: a grooved wheel between two cheeks, on the top of the mast, turning round x
+  const wheel = new THREE.Mesh(new THREE.CylinderGeometry(GUIDE.r - 0.008, GUIDE.r - 0.008, 0.034, 20).rotateZ(Math.PI / 2), metal);
+  const cheek = new THREE.BoxGeometry(0.012, 0.1, 0.13);
+  for (const x of [-0.03, 0.03]) {
+    const c = new THREE.Mesh(cheek, metal);
+    c.position.set(x, GUIDE.y - 0.01, GUIDE.z + 0.02);
+    group.add(c);
+  }
+  wheel.position.set(0, GUIDE.y, GUIDE.z);
+  group.add(wheel);
+  group.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  return group;
+}
+
+// The fish in the basket, laid in a heap, each its own way (in the basket's frame, hanging from y = 0, its bottom
+// at about -0.56): [x, y, z, turn round y, on which side (0 / PI), tilt]. The model's fish lie on their side,
+// their nose toward +x, their middle at x +0.026.
+const HEAP = [
+  [-0.03, -0.5, 0.04, 0.4, 0, 0.05],
+  [0.04, -0.505, -0.01, 2.3, Math.PI, -0.04],
+  [-0.01, -0.505, -0.05, -1.2, 0, 0.08],
+  [0.01, -0.465, 0.02, -2.6, Math.PI, 0.22],
+  [-0.03, -0.46, -0.02, 1.4, 0, -0.25],
+  [0.02, -0.425, -0.03, -0.5, Math.PI, 0.35],
+];
+
+// The heap of fish (a group to show or hide) from the loose fish `loose` of the model.
+function fishHeap(loose) {
+  const fish = loose ? loose.children.filter((c) => /^Poisson_/.test(c.name)) : [];
+  if (!fish.length) return null;
+  const heap = new THREE.Group();
+  heap.name = 'Poissons_Tas';
+  HEAP.forEach(([x, y, z, yaw, side, tilt], i) => {
+    const f = fish[i % fish.length].clone(true);
+    f.position.set(0, 0, 0);
+    f.rotation.set(0, 0, 0);
+    f.scale.copy(fish[i % fish.length].scale);
+    const holder = new THREE.Group();
+    holder.position.set(x, y, z);
+    holder.rotation.set(side, yaw, tilt, 'YXZ');
+    f.position.x = -0.026; // its middle on the holder
+    holder.add(f);
+    heap.add(holder);
+  });
+  return heap;
+}
+
 // The root of the model called `name` (the loader may have made the names unique: "Panier_1").
 const rootOf = (scene, name) => scene.children.find((c) => c.name === name || c.name.startsWith(`${name}_`));
 const childOf = (node, name) => node?.children.find((c) => c.name === name || c.name.startsWith(`${name}_`)) ?? node?.getObjectByName(name);
@@ -99,9 +199,18 @@ export function buildFeedingPlatform(template, b, layout, T = 2.5, bottom = -4.2
       exit.add(panier);
     }
   }
-  const fish = panier ? childOf(panier, 'Poissons') : null;
-  // (the loose fish would only fall into the water when the kraken catches the basket: left out)
-  if (loose) loose.visible = false;
+  // the chain from the drum to the pulley, along the frame (the same metal as the hanging chain and the pulley)
+  const chainMat = hanging?.material ?? new THREE.MeshStandardMaterial({ color: 0x444a50, metalness: 0.8, roughness: 0.4 });
+  const pulley = bati?.getObjectByName('Poulie_Mobile');
+  if (bati) bati.add(chainToPulley(chainMat, pulley?.material ?? chainMat));
+  // the fish in the basket, in a heap rather than the model's, all lying the same way
+  const modelFish = panier ? childOf(panier, 'Poissons') : null;
+  const fish = (panier && fishHeap(loose)) || modelFish;
+  if (fish !== modelFish) {
+    if (modelFish) modelFish.visible = false;
+    panier.add(fish);
+  }
+  loose?.removeFromParent();
   chaine?.removeFromParent();
   scene.traverse((o) => {
     if (!o.isMesh) return;
@@ -131,7 +240,8 @@ export function buildFeedingPlatform(template, b, layout, T = 2.5, bottom = -4.2
   function update(t, drop) {
     const pose = showPose(t, drop);
     const L = pose.chainLen / FEEDING_SCALE; // in the model
-    if (treuil) treuil.rotation.x = pose.crankAngle; // (paying out: the top of the drum turns toward the water)
+    // (paying out: the chain leaves the front of the drum going up, so its front turns up, its top away from the water)
+    if (treuil) treuil.rotation.x = -pose.crankAngle;
     hang.scale.set(1, Math.max(1e-3, L / len0), 1);
     if (panier) panier.position.y = -L;
     if (fish) fish.visible = pose.fish;
