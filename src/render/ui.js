@@ -12,6 +12,7 @@ import { capacity, canBreed } from '../sim/breeding.js';
 import { ROTATABLE_BUILDINGS } from '../sim/build.js';
 import { lecternEnclosure, lecternSpecies } from '../sim/lectern.js';
 import { platformEnclosure, showState, showIssue } from '../sim/feeding.js';
+import { inLabyrinth } from '../sim/labyrinth.js';
 import { eraseGame } from '../save/storage.js';
 
 const TOOLS = [
@@ -23,14 +24,16 @@ const TOOLS = [
   { type: 'furniture', label: 'tool.furniture', icon: 'furniture', price: () => t('tool.from', { n: BALANCE.decorationCost }) },
   { type: 'snack', label: 'tool.snack', icon: 'snack', price: () => t('tool.price', { n: BALANCE.snackCost }) },
   { type: 'souvenir', label: 'tool.souvenir', icon: 'souvenir', price: () => t('tool.price', { n: BALANCE.souvenirCost }) },
+  { type: 'activity', label: 'tool.activity', icon: 'activity', price: () => t('tool.from', { n: BALANCE.feedingShowCost }) },
   { type: 'parking', label: 'tool.parking', icon: 'parking', price: () => t('tool.price', { n: BALANCE.parkingCost }) },
   { type: 'staff', label: 'staff.title', icon: 'keeper' },
   { type: 'demolish', label: 'tool.demolish', icon: null },
 ];
 
 // The Furniture menu: the garden decorations (one look each: src/render3d/park-scene.js GARDEN) and the cash
-// machine; the Snack menu: its two stands.
-const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm', 'lectern', 'feedingPlatform'];
+// machine; the Snack menu: its two stands; the Activities menu: the kraken feeding platform and the labyrinth.
+const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm', 'lectern'];
+const ACTIVITIES = ['feedingPlatform', 'labyrinth'];
 const SNACKS = ['waffles', 'grill'];
 
 const NEW_GAME_CONFIRM_MS = 3000;
@@ -151,10 +154,11 @@ class UI {
     const DECOR_TOOLS = ['pickDecor', 'decor', 'shelter'];
     let active = tool.type === 'enclosure' || tool.type === 'pickHabitat' ? 'enclosure' : tool.type;
     if (DECOR_TOOLS.includes(tool.type)) active = 'decoration';
-    if (['pickFurniture', 'decoration', 'atm', 'lectern', 'feedingPlatform'].includes(tool.type)) active = 'furniture';
+    if (['pickFurniture', 'decoration', 'atm', 'lectern'].includes(tool.type)) active = 'furniture';
     if (tool.type === 'pickSnack') active = 'snack';
-    // the Furniture and Snack menus (they close once something is chosen, like the decorations)
-    const shop = tool.type === 'pickFurniture' || tool.type === 'pickSnack';
+    if (['pickActivity', 'feedingPlatform', 'labyrinth'].includes(tool.type)) active = 'activity';
+    // the Furniture, Snack and Activities menus (they close once something is chosen, like the decorations)
+    const shop = tool.type === 'pickFurniture' || tool.type === 'pickSnack' || tool.type === 'pickActivity';
     this.el('shop').classList.toggle('open', shop);
     if (shop) this.renderShop();
     // the picker closes once a decoration is chosen, so it does not hide the map while placing it
@@ -174,6 +178,7 @@ class UI {
     if (tool.type === 'atm') hint = t('atm.hint');
     if (tool.type === 'lectern') hint = t('lectern.hint');
     if (tool.type === 'feedingPlatform') hint = t('feeding.hint');
+    if (tool.type === 'labyrinth') hint = t('labyrinth.hint');
     if (tool.type === 'snack' && tool.look) hint = t('furniture.hint', { name: t(`snack.${tool.look}`) });
     if (tool.type === 'decor') hint = t('decor.hint', { habitat: t(`habitat.${tool.habitat}`).toLowerCase(), name: t(`decor.${tool.decor}`) });
     if (tool.type === 'snack' && tool.variant) hint = t('stand.hint', { name: t(`stand.${tool.variant}`) });
@@ -214,23 +219,31 @@ class UI {
     else if (type === 'decoration') this.setTool({ type: 'pickDecor' });
     else if (type === 'furniture') this.setTool({ type: 'pickFurniture' });
     else if (type === 'snack') this.setTool({ type: 'pickSnack' });
+    else if (type === 'activity') this.setTool({ type: 'pickActivity' });
     else this.setTool({ type });
   }
 
-  // The Furniture or Snack menu: what can be placed, with a picture of its 3D model (a drawing until ready).
+  // The Furniture, Snack or Activities menu: what can be placed, with a picture of its 3D model (a drawing until ready).
   renderShop() {
-    const snack = this.tool.type === 'pickSnack';
-    const keys = snack ? SNACKS : FURNITURE;
+    const snack = this.tool.type === 'pickSnack', activity = this.tool.type === 'pickActivity';
+    const keys = snack ? SNACKS : activity ? ACTIVITIES : FURNITURE;
     this.shopMissing = false;
+    const PRICES = { atm: BALANCE.atmCost, lectern: BALANCE.lecternCost, feedingPlatform: BALANCE.feedingShowCost, labyrinth: BALANCE.labyrinthCost };
+    const HELP = {
+      atm: () => t('atm.effect', { n: Math.round((BALANCE.atmSpendBonus - 1) * 100) }),
+      lectern: () => t('lectern.help'), feedingPlatform: () => t('feeding.help'), labyrinth: () => t('labyrinth.help'),
+    };
     const item = (k) => {
       const pic = this.view3d?.thingPortrait(k);
       if (!pic) this.shopMissing = true;
-      const name = snack ? t(`snack.${k}`) : t(`furniture.${k}`);
-      const price = snack ? BALANCE.snackCost : k === 'atm' ? BALANCE.atmCost : k === 'lectern' ? BALANCE.lecternCost : k === 'feedingPlatform' ? BALANCE.feedingShowCost : BALANCE.decorationCost;
-      const help = snack ? t('snack.help') : k === 'atm' ? t('atm.effect', { n: Math.round((BALANCE.atmSpendBonus - 1) * 100) }) : k === 'lectern' ? t('lectern.help') : k === 'feedingPlatform' ? t('feeding.help') : t('decor.gardenHelp');
-      return `<button data-thing="${k}" title="${esc(help)}"><img src="${pic ?? this.img(snack ? 'snack' : k === 'atm' ? 'atm' : 'decoration')}"><small>${esc(name)}</small><small class="price">${esc(t('tool.price', { n: price }))}</small></button>`;
+      const name = snack ? t(`snack.${k}`) : activity ? t(`activity.${k}`) : t(`furniture.${k}`);
+      const price = snack ? BALANCE.snackCost : PRICES[k] ?? BALANCE.decorationCost;
+      const help = snack ? t('snack.help') : HELP[k]?.() ?? t('decor.gardenHelp');
+      const fallback = snack ? 'snack' : activity ? 'activity' : k === 'atm' ? 'atm' : 'decoration';
+      return `<button data-thing="${k}" title="${esc(help)}"><img src="${pic ?? this.img(fallback)}"><small>${esc(name)}</small><small class="price">${esc(t('tool.price', { n: price }))}</small></button>`;
     };
-    const html = `<h4>${esc(t(snack ? 'snack.title' : 'furniture.title'))}</h4><div class="items">${keys.map(item).join('')}</div>`;
+    const title = snack ? 'snack.title' : activity ? 'activity.title' : 'furniture.title';
+    const html = `<h4>${esc(t(title))}</h4><div class="items">${keys.map(item).join('')}</div>`;
     if (this.el('shop').innerHTML !== html) this.el('shop').innerHTML = html;
   }
 
@@ -240,9 +253,7 @@ class UI {
     const k = btn.dataset.thing;
     // a snack: one of the stands of src/config/stands.js (its vendor, its fire), picked by its look
     if (SNACKS.includes(k)) this.setTool({ type: 'snack', look: k, variant: standOf({ look: k }).id });
-    else if (k === 'atm') this.setTool({ type: 'atm' });
-    else if (k === 'lectern') this.setTool({ type: 'lectern' });
-    else if (k === 'feedingPlatform') this.setTool({ type: 'feedingPlatform' });
+    else if (['atm', 'lectern', 'feedingPlatform', 'labyrinth'].includes(k)) this.setTool({ type: k });
     else this.setTool({ type: 'decoration', look: k });
   }
 
@@ -545,6 +556,15 @@ class UI {
     }
     if (sel.kind === 'building' && sel.type === 'lectern') return this.lecternCard(sel, close);
     if (sel.kind === 'building' && sel.type === 'feedingPlatform') return this.feedingCard(sel, close);
+    if (sel.kind === 'building' && sel.type === 'labyrinth') {
+      // the minotaur's labyrinth (src/sim/labyrinth.js): who is in it, who has been through it
+      const b = w.builder.buildings.get(sel.id);
+      const inside = b ? inLabyrinth(w.visitors, b).length : 0;
+      return `${close}<h3><img class="portrait" src="${this.view3d?.thingPortrait('labyrinth') ?? this.img('activity')}">${esc(t('building.labyrinth'))}</h3>
+        <div class="row">${esc(t('labyrinth.inside', { n: inside }))}</div>
+        <div class="row">${esc(t('labyrinth.done', { n: b?.visitorsDone ?? 0 }))}</div>
+        <div class="row muted">${esc(t('labyrinth.minotaur'))}</div>`;
+    }
     if (sel.kind === 'building' && sel.type === 'snack') {
       const b = w.builder.buildings.get(sel.id);
       const stand = b ? standOf(b) : null;

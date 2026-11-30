@@ -29,6 +29,7 @@ import { lecternSpecies } from '../sim/lectern.js';
 import { personDepth } from '../sim/tunnel.js';
 import { createDiver, stepDiver, diveLimit } from '../render/dive.js';
 import { buildFeedingPlatform } from './feeding3d.js';
+import { buildLabyrinth, dressLabyrinth } from './labyrinth3d.js';
 import { layoutOf, platformHeightAt, showState } from '../sim/feeding.js';
 import { showKraken, keeperRoute, keeperTime } from '../render/feedingshow.js';
 import { antiTile, lavaChannels, reliefGeometry, pathFringe, wallShade, groundDetails } from './grounds.js';
@@ -718,6 +719,12 @@ export class ParkScene {
           f.fp = buildFeedingPlatform(m.scene, b, layoutOf(b), T, BASIN_BOTTOM);
           group.add(f.fp.group);
         }).catch((err) => console.error(err));
+      } else if (b.type === 'labyrinth') {
+        // the minotaur's labyrinth on its 8 x 7 tiles (src/render3d/labyrinth3d.js)
+        this.model('labyrinth').then((m) => {
+          if (this.buildGroup !== group) return; // rebuilt meanwhile
+          group.add(buildLabyrinth(m.scene, b, T));
+        }).catch((err) => console.error(err));
       } else if (b.type === 'souvenir') {
         // the same: the edge of its roof about 2.4 m up, its dragon on top about 3.8 m
         this.placeModel(group, 'fabrique-a-monstres', cx, cz, 3.25, this.facing(b), b.id);
@@ -1402,19 +1409,21 @@ export class ParkScene {
     if (this.portraits.has(id)) return this.portraits.get(id);
     this.portraits.set(id, null);
     const stand = { waffles: 'stand-kraken-waffles', grill: 'stand-dragon-grill' }[key];
-    const make = stand || key === 'atm' || key === 'lectern' || key === 'feedingPlatform'
-      ? this.model(stand ?? (key === 'feedingPlatform' ? 'feeding' : key)).then((m) => m.scene.clone(true))
+    const make = stand || key === 'atm' || key === 'lectern' || key === 'feedingPlatform' || key === 'labyrinth'
+      ? this.model(stand ?? (key === 'feedingPlatform' ? 'feeding' : key)).then((m) => (key === 'labyrinth' ? dressLabyrinth(m.scene) : m.scene).clone(true))
       : Promise.all([this.props(), this.decorNodes()]).then(([props, decor]) => {
         const v = GARDEN.find((g) => g.name === key);
         const tpl = v?.decor ? decor.get(v.decor) : props.get(key);
         return tpl ? tpl.clone(true) : null;
       });
-    make.then((obj) => { if (obj) this.portraits.set(id, this.snapshot(obj, 96, 96)); }).catch((err) => console.error(err));
+    // (the labyrinth seen from high up, to see its maze)
+    const from = key === 'labyrinth' ? new THREE.Vector3(0.5, 1.3, 1) : undefined;
+    make.then((obj) => { if (obj) this.portraits.set(id, this.snapshot(obj, 96, 96, from)); }).catch((err) => console.error(err));
     return null;
   }
 
-  // Renders an object alone, seen from the front and a little from the side, into a w x h picture (data URL).
-  snapshot(obj, w, h) {
+  // Renders an object alone, seen from `from` (by default the front and a little from the side), into a w x h picture (data URL).
+  snapshot(obj, w, h, from = new THREE.Vector3(0.45, 0.25, 1)) {
     obj.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(obj, true);
     const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
@@ -1426,7 +1435,7 @@ export class ParkScene {
     scene.add(sun);
     const cam = new THREE.PerspectiveCamera(28, w / h, 0.01, 1000);
     const r = Math.max(size.y, size.x * 0.9, size.z * 0.9) * 0.6 / Math.tan(THREE.MathUtils.degToRad(14));
-    cam.position.copy(c).add(new THREE.Vector3(0.45, 0.25, 1).normalize().multiplyScalar(r));
+    cam.position.copy(c).add(from.clone().normalize().multiplyScalar(r));
     cam.lookAt(c);
     // drawn twice as big, then reduced (smooth edges)
     const W = w * 2, H = h * 2;

@@ -25,6 +25,7 @@ import { lecternSpotOk } from '../sim/lectern.js';
 import { PATH_FURNITURE, pathSpotOk, pathFacing } from '../sim/pathfurniture.js';
 import { canPlaceParking, parkingTiles, parkingRow, isOnParking, PARKING_W } from '../sim/parking.js';
 import { checkPlatform, platformLayout, autoPlatformRot, layoutOf } from '../sim/feeding.js';
+import { checkLabyrinth, labyrinthLayout, autoLabyrinthRot } from '../sim/labyrinth.js';
 import { showKraken, FEEDING_PHASES } from './feedingshow.js';
 
 // The car park tool: the car park is centred on the pointed column (it always sits against the park).
@@ -510,6 +511,10 @@ export class GameScene extends Phaser.Scene {
         // the kraken feeding platform (src/sim/feeding.js), anchored on the clicked tile
         this.report(b.placeBuilding('feedingPlatform', tile.tx, tile.ty, { rot: this.placeTurns(tile) }));
         break;
+      case 'labyrinth':
+        // the minotaur's labyrinth (src/sim/labyrinth.js), anchored on the clicked tile
+        this.report(b.placeBuilding('labyrinth', tile.tx, tile.ty, { rot: this.placeTurns(tile) }));
+        break;
       case 'decoration':
       case 'snack':
       case 'souvenir':
@@ -610,7 +615,7 @@ export class GameScene extends Phaser.Scene {
   // ---- orientation of what is placed (src/sim/facing.js): R or the "Tourner" button turns it a quarter turn
 
   // Tools whose thing can be turned.
-  static ROTATABLE = new Set(['snack', 'souvenir', 'decoration', 'decor', 'shelter', 'lectern', 'atm', 'feedingPlatform']);
+  static ROTATABLE = new Set(['snack', 'souvenir', 'decoration', 'decor', 'shelter', 'lectern', 'atm', 'feedingPlatform', 'labyrinth']);
 
   // The turn it will be placed with on this tile: the one chosen, else as it comes (a stand faces the path,
   // a shelter's mouth +y; a decoration has none: null, as it comes).
@@ -618,6 +623,8 @@ export class GameScene extends Phaser.Scene {
     if (this.tool.rot != null) return this.tool.rot;
     // the feeding platform: the way that fits the basin and the path there (src/sim/feeding.js)
     if (this.tool.type === 'feedingPlatform') return (tile && autoPlatformRot(this.world.builder, tile.tx, tile.ty)) ?? 0;
+    // the labyrinth: the first way whose entrance and exit both find a path there (src/sim/labyrinth.js)
+    if (this.tool.type === 'labyrinth') return tile ? autoLabyrinthRot(this.world.builder, tile.tx, tile.ty) : 0;
     // the cash machine or a lectern on a path: its back to the edge it stands at (src/sim/pathfurniture.js)
     if (tile && PATH_FURNITURE.has(this.tool.type) && this.world.grid.isPath(tile.tx, tile.ty)) return pathFacing(this.world.builder, this.tool.type, tile.tx, tile.ty);
     if (['snack', 'souvenir', 'lectern'].includes(this.tool.type)) return tile ? faceToPath(this.world.grid, tile.tx, tile.ty, tile.tx, tile.ty) : 0;
@@ -727,6 +734,19 @@ export class GameScene extends Phaser.Scene {
       if (!r.ok) this.ui.hint(tr(`error.${r.reason}`), true);
       else if (this.platformHint) this.ui.hint(tr('feeding.hint'));
       this.platformHint = !r.ok;
+      return cells;
+    }
+    if (type === 'labyrinth') {
+      // its 8 x 7 tiles, green where it can go, else red; the paths its entrance and exit need, green when there
+      const rot = this.placeTurns(tile);
+      const r = checkLabyrinth(this.world.builder, tile.tx, tile.ty, rot);
+      const lay = labyrinthLayout(tile.tx, tile.ty, rot);
+      const bad = new Set((r.bad ?? []).map((c) => `${c.tx},${c.ty}`));
+      for (const c of lay.tiles) if (grid.inBounds(c.tx, c.ty)) diamondAt(c.tx, c.ty, !bad.has(`${c.tx},${c.ty}`));
+      for (const f of [lay.footIn, lay.footOut]) if (grid.inBounds(f.tx, f.ty)) diamondAt(f.tx, f.ty, !bad.has(`${f.tx},${f.ty}`));
+      if (!r.ok) this.ui.hint(tr(`error.${r.reason}`), true);
+      else if (this.labyrinthHint) this.ui.hint(tr('labyrinth.hint'));
+      this.labyrinthHint = !r.ok;
       return cells;
     }
     if (type === 'demolish') {

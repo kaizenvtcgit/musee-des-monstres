@@ -212,6 +212,13 @@ export function generateTextures(scene) {
     g.fillRect(12, 46, 5, 12);
     g.fillRect(47, 46, 5, 12);
   });
+  // the Activities menu: a little stone maze
+  tex(scene, 'activity', 64, 64, (g) => {
+    g.fillStyle(0xd8ccb0);
+    g.fillRect(6, 6, 52, 52);
+    g.fillStyle(0x8a7f6c);
+    for (const [x, y, w, h] of [[6, 6, 52, 5], [6, 53, 40, 5], [6, 6, 5, 52], [53, 6, 5, 40], [17, 17, 5, 30], [17, 17, 26, 5], [28, 28, 25, 5], [28, 28, 5, 25], [42, 39, 5, 19]]) g.fillRect(x, y, w, h);
+  });
   // the cash machine: a grey box, its blue sign and dark screen
   tex(scene, 'atm', 64, 64, (g) => {
     g.fillStyle(0x3a3d42);

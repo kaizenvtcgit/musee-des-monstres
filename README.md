@@ -57,8 +57,9 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
 - **Allée** : glisser pour tracer.
 - **Enclos** : choisir l'habitat, puis glisser un rectangle. Deux enclos voisins du même habitat fusionnent.
 - **Mobilier** : un menu où l'on choisit quoi poser sur l'herbe, près des allées : banc, poubelle, lampadaire, pot
-  de plante, arbuste, jardinière, rochers (100 pièces, rendent les visiteurs heureux autour) et le distributeur de
-  billets (400 pièces : les visiteurs qui passent devant dépensent ensuite 25 % de plus au snack et à la boutique).
+  de plante, arbuste, jardinière, rochers (100 pièces, rendent les visiteurs heureux autour), le distributeur de
+  billets (400 pièces : les visiteurs qui passent devant dépensent ensuite 25 % de plus au snack et à la boutique)
+  et le pupitre d'information.
 - **Décoration** : 3 décorations par habitat à placer dans un enclos du bon habitat
   (monstres plus heureux, visiteurs plus attirés ; les 4 premières comptent), et l'**abri** : antre volcanique,
   grotte sous-marine, mausolée, tertre moussu ou caverne de glace, sur 2 × 2 cases d'un enclos d'au moins 6 cases.
@@ -71,6 +72,14 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
   (1 à 3) marchent jusqu'à l'entrée, et quand ils sont tous revenus elle sort en marche arrière et repart. La
   barrière de la voie d'accès se lève devant chaque voiture, à côté de la guérite et de son gardien. Plein
   (11 places), les visiteurs arrivent à pied comme avant. Clic dessus : sa fiche (places occupées, démolition).
+- **Activités** : un menu avec les grandes attractions.
+  - **Nourrissage du kraken** (2 000 pièces) : une plateforme au bord d'un bassin, son escalier sur une allée.
+    Toutes les 3 minutes, un soigneur descend un panier de poissons au treuil et le kraken vient le chercher ; les
+    visiteurs des environs montent regarder, chacun à sa place le long de la rambarde.
+  - **Labyrinthe du minotaure** (6 000 pièces) : un labyrinthe de pierre sur 8 × 7 cases d'herbe ; son entrée et sa
+    sortie (en vert dans l'aperçu) doivent donner sur une allée, **R** pour le tourner. Les visiteurs le parcourent
+    une fois par visite (parfois en se trompant de chemin) et en ressortent plus contents. Le couloir du fond,
+    derrière ses deux grilles de fer, attend le minotaure : il effraiera les visiteurs sans pouvoir les atteindre.
 - **Gardien** : rattrape les monstres évadés (un « ! » au-dessus de sa tête pendant la poursuite).
 - **Démolir** : retire une allée, un enclos, un bâtiment ou une décoration.
 
@@ -91,6 +100,8 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
 - `src/sim/` : toutes les règles du jeu (sans affichage), testées dans `tests/sim/`.
 - `src/sim/save.js` : transforme une partie en données (et l'inverse) ; `src/save/storage.js` : l'enregistre dans le navigateur.
 - `src/sim/parking.js` : le parking, ses voitures et leurs trajets (testés dans `tests/sim/parking.test.js`).
+- `src/sim/labyrinth.js` : le labyrinthe du minotaure (pose, parcours des visiteurs) ; son plan (murs, grilles,
+  points du modèle) est dans `src/config/labyrinth.js`, sa 3D dans `src/render3d/labyrinth3d.js`.
 - `src/render3d/` : ce qu'on voit, en 3D (three.js).
   - `park-scene.js` : le parc (sol, allées, murs, bâtiments, forêt), reconstruit quand il change ; les monstres et
     les personnes ; le choix de ce qui est sous le pointeur ; les bulles ; les portraits des fiches.
@@ -141,6 +152,12 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
   l'herbe sèche, sol sombre avec flaques luisantes, congères et plaques de glace lisse, toundra où la terre perce sous
   la neige, sommet enneigé aux crêtes rocheuses, dunes de cendre, colonnes de basalte hexagonales, ruines envahies
   d'herbe, roche du cristal parcourue de veines lumineuses. Les petits détails (touffes, cailloux) suivent le relief.
+- `labyrinth.glb.json` : le labyrinthe du minotaure (`models/labyrinth/labyrinthe_minotaure_complexe.glb`, modelé par
+  l'auteur du jeu), 9 × 8 cellules de 2,15 m, mis à 0,964 pour tenir sur 8 × 7 cases. Ses nœuds vides
+  (`Entree_Visiteurs`, `Sortie_Visiteurs`, `Entree_Minotaure`, `Attente_Minotaure`, `Minotaure_Embuscade`,
+  `Public_Embuscade`, `Minotaure_Final`, `Public_Final`) sont repris dans `src/config/labyrinth.js`. Refait par
+  `npx @gltf-transform/cli optimize … --compress quantize --simplify false --join false --flatten false --instance
+  false --palette false --prune false`, puis `glb-to-json.mjs`.
 - Les personnes ne sont pas dans `models/` (trop lourdes) : les originaux sont les dossiers glTF « Individual
   Characters » des packs [Ultimate Modular Men](https://quaternius.com/packs/ultimatemodularcharacters.html)
   et [Ultimate Modular Women](https://quaternius.com/packs/ultimatemodularwomen.html).

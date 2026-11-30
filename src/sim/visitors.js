@@ -6,6 +6,7 @@ import { walkStraight, doorOf } from './parking.js';
 import { readsLectern } from './lectern.js';
 import { pathFurnitureAt } from './pathfurniture.js';
 import { showCalled, showLeft, goToShow, leaveShow } from './feeding.js';
+import { labyrinthOf, mazeRoute } from './labyrinth.js';
 
 // tiles / s (2.5 m per tile in the 3D view): a brisk walk, 1.5 m/s, and a run, 3.4 m/s, matching the stride of
 // their walk and run animations (ANIM_FPS.person, src/render/sprites.js), so their feet do not slide
@@ -37,7 +38,7 @@ export function createVisitor(entrance, variant = 0) {
     variant,
     pos: { x: entrance.tx, y: entrance.ty },
     tile: { tx: entrance.tx, ty: entrance.ty },
-    state: 'walking', // 'walking' | 'watching' | 'shopping' | 'fleeing' | 'leaving' | 'gone'
+    state: 'walking', // 'walking' | 'watching' | 'shopping' | 'maze' | 'fleeing' | 'leaving' | 'gone'
     //                   (came by car: 'arriving' from the car park to the entrance, 'toCar' back to it)
     mood: 'happy', // 'happy' | 'bored' | 'hungry' | 'scared'
     satisfaction: 0.4,
@@ -60,7 +61,8 @@ function carOf(v, ctx) {
 }
 
 export function scare(visitor) {
-  if (visitor.state === 'gone' || visitor.state === 'fleeing') return;
+  // (in the labyrinth, its high walls keep it out of reach)
+  if (visitor.state === 'gone' || visitor.state === 'fleeing' || visitor.state === 'maze') return;
   visitor.state = 'fleeing';
   visitor.mood = 'scared';
   visitor.satisfaction = Math.max(0, visitor.satisfaction - 0.5);
@@ -86,6 +88,12 @@ export function updateVisitor(v, ctx, dt) {
   v.age += dt;
   decorationBonus(v, ctx, dt);
 
+  if (v.state === 'maze') {
+    walkMaze(v, ctx, dt);
+    updateMood(v);
+    return;
+  }
+
   if (v.state === 'watching' || v.state === 'shopping') {
     // at a feeding show: on its tile, it steps to its own spot along the railing (src/sim/feeding.js goToShow)
     if (v.target?.kind === 'show' && v.target.spot) walkStraight(v, v.target.spot, dt);
@@ -107,6 +115,38 @@ export function updateVisitor(v, ctx, dt) {
     if (v.stuck > STUCK_GIVE_UP_SEC) v.state = 'gone';
   }
   updateMood(v);
+}
+
+// Through the labyrinth (src/sim/labyrinth.js), point after point of its way; out of it on the path at its exit,
+// happier. Its labyrinth demolished meanwhile: it is put back on the path at its entrance.
+function walkMaze(v, ctx, dt) {
+  const b = ctx.builder.buildings.get(v.target?.id);
+  if (!b || !v.route?.length) {
+    const back = v.mazeFrom ?? v.tile;
+    Object.assign(v, { state: 'walking', target: null, path: null, route: null, mazeFrom: undefined });
+    v.pos = { x: back.tx, y: back.ty };
+    v.tile = { tx: back.tx, ty: back.ty };
+    return;
+  }
+  let budget = dt;
+  while (budget > 0 && v.route.length) {
+    const p = v.route[0];
+    const d = Math.hypot(p.x - v.pos.x, p.y - v.pos.y);
+    const t = d / WALK_SPEED;
+    if (t > budget) {
+      walkStraight(v, p, budget);
+      return;
+    }
+    v.pos = { x: p.x, y: p.y };
+    v.route.shift();
+    budget -= t;
+  }
+  if (v.route.length) return;
+  const out = labyrinthOf(b).footOut;
+  v.satisfaction = Math.min(1, v.satisfaction + BALANCE.labyrinthSatisfaction);
+  b.visitorsDone = (b.visitorsDone ?? 0) + 1;
+  Object.assign(v, { state: 'walking', target: null, path: null, route: null, mazeFrom: undefined, tile: { ...out } });
+  v.pos = { x: out.tx, y: out.ty };
 }
 
 // Called to a feeding show while busy: now free, it goes, if the show is not over.
@@ -191,14 +231,22 @@ function chooseTarget(v, ctx) {
       if (total === null || !ctx.builder.touchesPath(e.id)) continue;
       options.push({ e, w: total + 0.5 });
     }
+    // and the labyrinths it has not been through yet (their entrance on a path)
+    if (!v.mazed) {
+      for (const b of ctx.builder.buildings.values()) {
+        if (b.type !== 'labyrinth') continue;
+        const f = labyrinthOf(b).footIn;
+        if (ctx.grid.isWalkable(f.tx, f.ty)) options.push({ maze: b, tile: f, w: BALANCE.labyrinthAppeal });
+      }
+    }
     if (options.length) {
       let r = rng() * options.reduce((s, o) => s + o.w, 0);
-      let chosen = options[options.length - 1].e;
+      let chosen = options[options.length - 1];
       for (const o of options) {
         r -= o.w;
-        if (r <= 0) { chosen = o.e; break; }
+        if (r <= 0) { chosen = o; break; }
       }
-      v.target = targetFor(ctx, 'enclosure', chosen.id);
+      v.target = chosen.maze ? { kind: 'labyrinth', id: chosen.maze.id, tile: { ...chosen.tile } } : targetFor(ctx, 'enclosure', chosen.e.id);
       if (v.target) return;
     }
   }
@@ -328,6 +376,18 @@ function arrive(v, ctx) {
       v.state = 'watching';
       v.timer = showLeft(b) + 1;
     } else leaveShow(v);
+    return;
+  }
+  if (target.kind === 'labyrinth') {
+    // at the path in front of its entrance: in it, by its own way (src/sim/labyrinth.js)
+    const b = ctx.builder.buildings.get(target.id);
+    v.visited++;
+    if (b) {
+      v.state = 'maze';
+      v.mazed = true;
+      v.mazeFrom = { ...v.tile };
+      v.route = mazeRoute(b, ctx.rng);
+    } else v.target = null;
     return;
   }
   if (target.kind === 'snack' && ctx.builder.buildings.has(target.id)) {
