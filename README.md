@@ -85,7 +85,8 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
   - **Labyrinthe du minotaure** (6 000 pièces) : un labyrinthe de pierre sur 8 × 7 cases d'herbe. Devant son entrée
     et sa sortie (en vert dans l'aperçu), un bout d'allée est posé avec lui s'il n'y en a pas (10 pièces chacun) :
     il reste à le relier aux allées du parc. Les visiteurs le parcourent
-    une fois par visite (parfois en se trompant de chemin) et en ressortent plus contents. Le couloir du fond,
+    une fois par visite (parfois en se trompant de chemin, entre ses hauts murs de pierre) et en ressortent plus
+    contents. Le couloir du fond,
     derrière ses deux grilles de fer, attend le minotaure : il effraiera les visiteurs sans pouvoir les atteindre.
 - **Gardien** : rattrape les monstres évadés (un « ! » au-dessus de sa tête pendant la poursuite).
 - **Démolir** : retire une allée, un enclos, un bâtiment ou une décoration.
@@ -162,7 +163,10 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
 - `labyrinth.glb.json` : le labyrinthe du minotaure (`models/labyrinth/labyrinthe_minotaure_complexe.glb`, modelé par
   l'auteur du jeu), 9 × 8 cellules de 2,15 m, mis à 0,964 pour tenir sur 8 × 7 cases. Ses nœuds vides
   (`Entree_Visiteurs`, `Sortie_Visiteurs`, `Entree_Minotaure`, `Attente_Minotaure`, `Minotaure_Embuscade`,
-  `Public_Embuscade`, `Minotaure_Final`, `Public_Final`) sont repris dans `src/config/labyrinth.js`. Refait par
+  `Public_Embuscade`, `Minotaure_Final`, `Public_Final`) sont repris dans `src/config/labyrinth.js`. Le jeu monte
+  ses murs (× 1,9 : environ 2,65 m, on ne voit plus par-dessus) et les habille de textures photo (vieux moellons
+  `tex/maze-wall*`, dalles de calcaire `tex/maze-floor*`, ambientCG), plaquées selon les faces de ses blocs
+  (`src/render3d/labyrinth3d.js`). Refait par
   `npx @gltf-transform/cli optimize … --compress quantize --simplify false --join false --flatten false --instance
   false --palette false --prune false`, puis `glb-to-json.mjs`.
 - Les personnes ne sont pas dans `models/` (trop lourdes) : les originaux sont les dossiers glTF « Individual
@@ -179,7 +183,7 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
   `pine_sapling_small`, banc `painted_wooden_bench`, lampadaire `street_lamp_01`, poubelle `metal_trash_can`,
   arbuste `shrub_03`, pot `potted_plant_02`, jardinière `planter_box_01`, de [Poly Haven](https://polyhaven.com)
   (licence CC0), allégés avec gltf-transform.
-- Sols : textures photo de [ambientCG](https://ambientcg.com) (licence CC0) — pelouse Grass004, allées PavingStones070, enclos Lava003, Tiles093, Ground068, Snow013, Ground110, Ground111, Ground071, PavingStones138, Rock012, Snow015, Snow008A.
+- Sols : textures photo de [ambientCG](https://ambientcg.com) (licence CC0) — pelouse Grass004, allées PavingStones070, enclos Lava003, Tiles093, Ground068, Snow013, Ground110, Ground111, Ground071, PavingStones138, Rock012, Snow015, Snow008A ; labyrinthe : murs Bricks099, dalles Tiles143.
 - Visiteurs et gardiens : packs « Ultimate Modular Men / Women » de [Quaternius](https://quaternius.com) (licence CC0).
 - Voitures du parking : « [Cars Pack](https://quaternius.com/packs/cars.html) » de Quaternius (licence CC0),
   originaux dans `models/cars/`.

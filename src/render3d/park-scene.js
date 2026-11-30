@@ -744,7 +744,7 @@ export class ParkScene {
       // the minotaur's labyrinth on its 8 x 7 tiles (src/render3d/labyrinth3d.js)
       this.model('labyrinth').then((m) => {
         if (!this.live(group)) return; // rebuilt meanwhile
-        group.add(buildLabyrinth(m.scene, b, T));
+        group.add(buildLabyrinth(m.scene, b, T, (n, c) => this.tex(n, c)));
       }).catch((err) => console.error(err));
     } else if (b.type === 'souvenir') {
       // the same: the edge of its roof about 2.4 m up, its dragon on top about 3.8 m
@@ -1431,7 +1431,7 @@ export class ParkScene {
     this.portraits.set(id, null);
     const stand = { waffles: 'stand-kraken-waffles', grill: 'stand-dragon-grill' }[key];
     const make = stand || key === 'atm' || key === 'lectern' || key === 'feedingPlatform' || key === 'labyrinth'
-      ? this.model(stand ?? (key === 'feedingPlatform' ? 'feeding' : key)).then((m) => (key === 'labyrinth' ? dressLabyrinth(m.scene) : m.scene).clone(true))
+      ? this.model(stand ?? (key === 'feedingPlatform' ? 'feeding' : key)).then((m) => (key === 'labyrinth' ? dressLabyrinth(m.scene, (n, c) => this.tex(n, c)) : m.scene).clone(true))
       : Promise.all([this.props(), this.decorNodes()]).then(([props, decor]) => {
         const v = GARDEN.find((g) => g.name === key);
         const tpl = v?.decor ? decor.get(v.decor) : props.get(key);
