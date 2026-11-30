@@ -234,7 +234,7 @@ describe('walking on the platform', () => {
   it('is reached up its stairs only, from the path', () => {
     const { grid } = placed();
     for (const from of [{ tx: 4, ty: 9 }, { tx: 0, ty: 9 }, { tx: 15, ty: 9 }]) {
-      const p = findPath(grid, from, { tx: 6, ty: 11 });
+      const p = findPath(grid, from, { tx: 5, ty: 11 });
       expect(p).not.toBe(null);
       const seq = [from, ...p];
       const first = seq.findIndex((c) => grid.getTile(c.tx, c.ty).platform);
@@ -244,19 +244,19 @@ describe('walking on the platform', () => {
       expect(seq.slice(0, first).some((c) => back.has(key(c)))).toBe(false);
     }
     // and back down the same way
-    const down = findPath(grid, { tx: 6, ty: 11 }, { tx: 0, ty: 9 });
+    const down = findPath(grid, { tx: 5, ty: 11 }, { tx: 0, ty: 9 });
     const i = down.findIndex((c) => !grid.getTile(c.tx, c.ty).platform);
     expect(down[i - 1]).toEqual({ tx: 4, ty: 10 });
     expect(down[i]).toEqual({ tx: 4, ty: 9 });
     // findNearest too
-    const n = findNearest(grid, { tx: 0, ty: 9 }, (x, y) => x === 6 && y === 11);
-    expect(n.at(-1)).toEqual({ tx: 6, ty: 11 });
+    const n = findNearest(grid, { tx: 0, ty: 9 }, (x, y) => x === 5 && y === 11);
+    expect(n.at(-1)).toEqual({ tx: 5, ty: 11 });
     expect(n).toContainEqual({ tx: 4, ty: 10 });
   });
 
   it('is walkable, and stepped on or off only at its door', () => {
     const { grid } = placed();
-    for (const t of platformLayout(5, 11, 0).tiles) expect(grid.isWalkable(t.tx, t.ty)).toBe(true);
+    for (const t of platformLayout(5, 11, 0).tiles) expect(grid.isWalkable(t.tx, t.ty)).toBe(t.tx !== 6); // (x 6: staff side)
     expect(grid.canStep(3, 9, 3, 10)).toBe(false);
     expect(grid.canStep(4, 9, 4, 10)).toBe(true);
     expect(grid.canStep(4, 10, 4, 9)).toBe(true);
@@ -282,7 +282,7 @@ describe('walking on the platform', () => {
   it('its front row is where the basin is watched from, with the bonus', () => {
     const { builder, id } = placed();
     const acc = builder.accessTiles(id).map(key);
-    for (const t of row(3, 6, 11)) expect(acc).toContain(key(t));
+    for (const t of row(3, 5, 11)) expect(acc).toContain(key(t));
     for (const t of row(3, 6, 10)) expect(acc).not.toContain(key(t));
     const gain = (tile) => {
       const { grid, wallet, builder, id } = placed();
@@ -746,11 +746,11 @@ describe('a platform in the basin, against its fence', () => {
       expect(grid.getTile(t.tx, t.ty).platform).toBe(r.id);
     }
     // up its stairs from the path, its front row is where the basin is watched from
-    const p = findPath(grid, { tx: 0, ty: 9 }, { tx: 6, ty: 11 });
+    const p = findPath(grid, { tx: 0, ty: 9 }, { tx: 5, ty: 11 });
     expect(p).not.toBe(null);
     expect(p.findIndex((c2) => c2.tx === 4 && c2.ty === 10)).toBe(p.findIndex((c2) => grid.getTile(c2.tx, c2.ty).platform));
     expect(grid.canStep(3, 9, 3, 10)).toBe(false);
-    expect(keys(builder.accessTiles(id))).toEqual(expect.arrayContaining(keys(row(3, 6, 11))));
+    expect(keys(builder.accessTiles(id))).toEqual(expect.arrayContaining(keys(row(3, 5, 11))));
     expect(platformHeightAt(builder, 5, 11)).toBeCloseTo(BALANCE.feedingDeckHeight, 5);
   });
 
@@ -815,5 +815,32 @@ describe('a platform in the basin, against its fence', () => {
       expect(back.grid.getTile(t.tx, t.ty).platform).toBe(r.id);
       expect(back.grid.getTile(t.tx, t.ty).occupant).toBe(enc);
     }
+  });
+});
+
+// The middle railing parts the visitors' deck from the staff side (the service stairs, the pontoon and the winch):
+// its last column of tiles (local dx 1), x = 6 in the test world.
+describe('the staff side of the platform', () => {
+  it('visitors cannot step across the middle railing, nor are they sent there', () => {
+    const { grid, builder, id } = setup();
+    const r = builder.placeBuilding('feedingPlatform', 5, 11, { rot: 0 });
+    expect(keys(platformLayout(5, 11, 0).staff)).toEqual(keys([{ tx: 6, ty: 10 }, { tx: 6, ty: 11 }]));
+    expect(grid.getTile(6, 11).staff).toBe(true);
+    expect(grid.getTile(5, 11).staff).toBe(false);
+    expect(grid.canStep(5, 11, 6, 11)).toBe(false);
+    expect(grid.canStep(5, 10, 6, 10)).toBe(false);
+    expect(grid.canStep(4, 11, 5, 11)).toBe(true);
+    expect(grid.isWalkable(6, 11)).toBe(false);
+    expect(findPath(grid, { tx: 0, ty: 9 }, { tx: 6, ty: 11 })).toBe(null);
+    // the basin is watched from the visitors' side only
+    const access = keys(builder.accessTiles(id));
+    expect(access).toEqual(expect.arrayContaining(keys(row(3, 5, 11))));
+    expect(access).not.toContain('6,11');
+    // the spots of the show: the visitors' side of the front row
+    expect(keys(platformLayout(5, 11, 0).watch)).toEqual(keys(row(3, 5, 11)));
+    // demolished: the column is plain grass again
+    builder.demolish(5, 11);
+    expect(grid.getTile(6, 11).staff).toBe(false);
+    expect(r.ok).toBe(true);
   });
 });

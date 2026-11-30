@@ -40,6 +40,10 @@ export function platformLayout(tx, ty, rot) {
     foot: at(FOOT.dx, FOOT.dy),
     doorDir: turnOffset(FOOT.dx - DOOR.dx, FOOT.dy - DOOR.dy, q),
     water: DXS.map((dx) => at(dx, 1)),
+    // its staff side, past the middle railing (the service stairs, the pontoon and the winch): its last column
+    staff: [at(1, -1), at(1, 0)],
+    // where visitors watch from: the front row on their side
+    watch: DXS.slice(0, 3).map((dx) => at(dx, 0)),
     pontoon: [at(1, 1), at(1, 2)],
     basket: { x: tx + b.dx, y: ty + b.dy },
     rect: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) },
@@ -142,7 +146,7 @@ export function autoPlatformRot(builder, tx, ty) {
 // Marks the platform on the grid (its 8 tiles, and the way out at its door), or clears it (id null).
 export function markPlatform(grid, b, id = b.id) {
   const l = layoutOf(b);
-  for (const t of l.tiles) grid.setPlatform(t.tx, t.ty, id);
+  for (const t of l.tiles) grid.setPlatform(t.tx, t.ty, id, l.staff.some((s) => s.tx === t.tx && s.ty === t.ty));
   grid.setDoor(l.door.tx, l.door.ty, id ? l.doorDir : null);
 }
 
@@ -211,8 +215,8 @@ export function leaveShow(v) {
 
 // The visitor called to a show heads to it (one of the tiles of its front row).
 export function goToShow(v, ctx, b) {
-  const front = layoutOf(b).front;
-  v.target = { kind: 'show', id: b.id, tile: front[Math.floor(ctx.rng() * front.length)] };
+  const spots = layoutOf(b).watch;
+  v.target = { kind: 'show', id: b.id, tile: spots[Math.floor(ctx.rng() * spots.length)] };
   v.path = null;
 }
 

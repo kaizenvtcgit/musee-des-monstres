@@ -468,7 +468,7 @@ export class Builder {
   // Whether (x, y) is a tile of the front row of a feeding platform (the one against the water).
   #onPlatformFront(x, y) {
     const b = this.buildings.get(this.grid.getTile(x, y)?.platform);
-    return !!b && layoutOf(b).front.some((c) => c.tx === x && c.ty === y);
+    return !!b && layoutOf(b).watch.some((c) => c.tx === x && c.ty === y);
   }
 
   touchesPath(id) {

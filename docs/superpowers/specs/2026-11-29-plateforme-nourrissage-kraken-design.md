@@ -155,3 +155,12 @@ escaliers sur l'allée (`inWater` sur le bâtiment). Ses cases restent celles du
 et on ne peut rien poser dessous (abri, décoration, pont). Démolir la case enlève d'abord la plateforme, et démolir
 le bassin l'enlève aussi. La clôture côté allée ne s'ouvre qu'au pied des deux escaliers. Il faut au moins 4 rangées
 d'eau dans ce sens, pour le ponton. La pose sur l'herbe reste possible quand il y a la place.
+
+## Ajout : portillon du personnel (demandé ensuite par l'utilisateur)
+L'escalier public sert aux visiteurs. L'escalier de service est réservé au personnel : un portillon en fer noir, dans
+le style de la rambarde, ferme son ouverture en haut des marches. Il a été modélisé dans Blender :
+`models/feeding/kraken_portillon.blend` et `.glb`, avec le battant `Battant` qui pivote sur le poteau de gauche ; il
+est ajouté au fichier du jeu comme 7e partie, `Portillon`. Le soigneur du spectacle arrive par l'allée 10 s avant le
+début, monte l'escalier de service, ouvre le portillon, passe, le referme derrière lui et va au treuil. Après le
+spectacle, il fait le chemin inverse. La chronologie est donnée par `keeperRoute`/`keeperTime`
+(`src/render/feedingshow.js`), et les points de son chemin sont définis dans `src/render3d/feeding3d.js`.

@@ -1,5 +1,5 @@
-// Gathers the six models of the kraken feeding platform (models/feeding/*.glb, made by the user) into one .glb:
-// the six scenes go under six root nodes (Decor, Bati, Treuil, Chaine, Panier, Poissons) and the original nodes keep
+// Gathers the seven models of the kraken feeding platform (models/feeding/*.glb, made by the user) into one .glb:
+// the seven scenes go under seven root nodes (Decor, Bati, Treuil, Chaine, Panier, Poissons, Portillon) and the original nodes keep
 // their names below them (Tambour, Manivelle_Gauche, Sortie_Chaine, Poisson_01...). No transform is applied: the game
 // assembles and animates the parts by node name. Materials with the same name are merged. No texture in these models.
 // Needs, in a scratch folder: npm i @gltf-transform/core@4 @gltf-transform/extensions@4 @gltf-transform/functions@4 @gltf-transform/cli@4
@@ -20,6 +20,7 @@ const { mergeDocuments } = await load('@gltf-transform/functions');
 const PARTS = [
   ['Decor', 'kraken_decor_fixe'], ['Bati', 'kraken_bati_treuil'], ['Treuil', 'kraken_manivelles_tambour'],
   ['Chaine', 'kraken_chaine_metal'], ['Panier', 'kraken_panier_metal'], ['Poissons', 'kraken_poissons'],
+  ['Portillon', 'kraken_portillon'], // the staff gate over the service stairs (its leaf: Battant, the pivot)
 ];
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const doc = new Document();

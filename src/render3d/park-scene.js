@@ -30,7 +30,7 @@ import { personDepth } from '../sim/tunnel.js';
 import { createDiver, stepDiver, diveLimit } from '../render/dive.js';
 import { buildFeedingPlatform } from './feeding3d.js';
 import { layoutOf, platformHeightAt, showState } from '../sim/feeding.js';
-import { showKraken } from '../render/feedingshow.js';
+import { showKraken, keeperRoute, keeperTime } from '../render/feedingshow.js';
 import { antiTile, lavaChannels, reliefGeometry, pathFringe, wallShade, groundDetails } from './grounds.js';
 import { RELIEF, terrainMaterial } from './terrain.js';
 import { instanceGroup, chunkedInstances, place, prepareDecor, prepareProps } from './scenery.js';
@@ -1526,8 +1526,17 @@ export class ParkScene {
     for (const { b, fp } of this.feedings ?? []) {
       if (!fp) continue;
       const s = showState(b);
-      const pose = fp.update(s.phase === 'show' ? s.t : null, Math.max(0.5, fp.exitY - WATER_LEVEL));
-      if (!pose.keeper) continue;
+      fp.update(s.phase === 'show' ? s.t : null, Math.max(0.5, fp.exitY - WATER_LEVEL));
+      // the keeper comes up the service stairs through the staff gate before the show, and goes back after it
+      // (src/render/feedingshow.js keeperRoute); only after a show seen since the game was loaded does he walk off
+      this.feedSeen ??= new Set();
+      if (s.phase !== 'wait') this.feedSeen.add(b.id);
+      const r = keeperRoute(keeperTime(s, this.feedSeen.has(b.id)));
+      fp.setGate(r ? r.gate : 0);
+      if (!r) {
+        if (s.phase === 'wait') this.feedSeen.delete(b.id);
+        continue;
+      }
       seen.add(b.id);
       let e = this.feedKeepers.get(b.id);
       if (!e) {
@@ -1541,9 +1550,13 @@ export class ParkScene {
         continue;
       }
       if (e.loading || e.failed) continue;
-      e.obj.position.set(fp.keeper.x, fp.keeper.y, fp.keeper.z);
-      e.obj.rotation.y = fp.keeper.rot;
-      this.play(e, 'Idle');
+      const a = fp.route[r.from], c = fp.route[r.to];
+      e.obj.position.lerpVectors(a, c, r.u);
+      // facing where he walks; at the winch, its cranks; at the gate, the gate (on the stairs' top, toward the deck;
+      // just past it, back toward the stairs)
+      const look = r.walking ? c : r.from === 1 ? fp.route[2] : r.from === 2 ? fp.route[1] : null;
+      e.obj.rotation.y = look ? Math.atan2(look.x - a.x, look.z - a.z) : fp.keeper.rot;
+      this.play(e, r.walking ? 'Walk' : 'Idle');
       e.mixer.update(dt);
     }
     for (const [id, e] of this.feedKeepers) {

@@ -52,3 +52,44 @@ export function showKraken(builder, monsters, b) {
   const m = krakens.find((k) => !k.shelter) ?? krakens.find((k) => k.shelter === 'entrance');
   return m ? { monster: m, t: s.t, pose: showPose(s.t, 1) } : null;
 }
+
+// The keeper of the show: he comes from the path up the service stairs, opens the staff gate at their top, goes
+// through, shuts it behind him and walks to the winch; after the show, back the same way. Points (the renderer
+// places them): 0 the foot of the service stairs, 1 their top before the gate, 2 just past the gate, 3 the winch.
+// Each step: [from, to (s, show time), what, point (or from-point), to-point].
+const IN = [[-10, -7.5, 'walk', 0, 1], [-7.5, -6.5, 'open', 1], [-6.5, -5.5, 'walk', 1, 2], [-5.5, -4.5, 'close', 2], [-4.5, 0, 'walk', 2, 3]];
+const OUT = [[0, 4.5, 'walk', 3, 2], [4.5, 5.5, 'open', 2], [5.5, 6.5, 'walk', 2, 1], [6.5, 7.5, 'close', 1], [7.5, 10, 'walk', 1, 0]];
+
+// Where the keeper is at show time `k` (s; negative: before the show), or null when he is not there:
+// { from, to, u (0..1 between them), walking, gate (how open the staff gate is, 0..1) }.
+export function keeperRoute(k) {
+  if (k === null || k === undefined) return null;
+  const end = FEEDING_PHASES.end;
+  const at = (steps, t) => {
+    for (const [a, b, what, p, q] of steps) {
+      if (t < a || t > b) continue;
+      const u = (t - a) / (b - a);
+      if (what === 'walk') return { from: p, to: q, u, walking: true, gate: 0 };
+      return { from: p, to: p, u: 0, walking: false, gate: what === 'open' ? u : 1 - u };
+    }
+    return null;
+  };
+  if (k >= -10 && k < 0) return fixGate(at(IN, k), IN);
+  if (k >= 0 && k <= end) return { from: 3, to: 3, u: 0, walking: false, gate: 0 };
+  if (k > end && k <= end + 10) return fixGate(at(OUT, k - end), OUT);
+  return null;
+}
+
+// While walking, the gate is open only on the step through it (the third).
+function fixGate(r, steps) {
+  if (r?.walking) r.gate = r.from === steps[2][3] && r.to === steps[2][4] ? 1 : 0;
+  return r;
+}
+
+// The show time of the keeper's route for a platform's showState `s`; `seen`: a show (announced or under way) was
+// seen since the game was loaded (so he walks off after it). null: he is not about.
+export function keeperTime(s, seen) {
+  if (s.phase === 'soon') return -s.left;
+  if (s.phase === 'show') return s.t;
+  return seen ? FEEDING_PHASES.end + s.t : null;
+}

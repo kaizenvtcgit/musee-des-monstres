@@ -2,7 +2,7 @@ export class Grid {
   constructor(w, h) {
     this.w = w;
     this.h = h;
-    this.tiles = Array.from({ length: w * h }, () => ({ ground: 'grass', occupant: null, bridge: null, stair: null, tunnel: null, ramp: null, axis: null, platform: null, door: null }));
+    this.tiles = Array.from({ length: w * h }, () => ({ ground: 'grass', occupant: null, bridge: null, stair: null, tunnel: null, ramp: null, axis: null, platform: null, door: null, staff: false }));
     this.version = 0; // bumped on every change, lets the renderer redraw lazily
   }
 
@@ -53,9 +53,11 @@ export class Grid {
     this.version++;
   }
 
-  // A kraken feeding platform (its id, or null) on this tile (src/sim/feeding.js).
-  setPlatform(tx, ty, id) {
+  // A kraken feeding platform (its id, or null) on this tile (src/sim/feeding.js); `staff`: on its staff side, past its
+  // middle railing (the service stairs, the pontoon and the winch), where no visitor goes.
+  setPlatform(tx, ty, id, staff = false) {
     this.getTile(tx, ty).platform = id;
+    this.getTile(tx, ty).staff = !!id && staff;
     this.version++;
   }
 
@@ -75,6 +77,8 @@ export class Grid {
     const a = this.getTile(ax, ay), b = this.getTile(bx, by);
     if (!a || !b) return false;
     if (a.platform || b.platform) {
+      // (its staff side, behind the middle railing: nobody walks there in the park, its keeper is only drawn)
+      if (a.staff || b.staff) return false;
       if (a.platform && b.platform) return a.platform === b.platform;
       const [p, px, py, ox, oy] = a.platform ? [a, ax, ay, bx, by] : [b, bx, by, ax, ay];
       return !!p.door && px + p.door.dx === ox && py + p.door.dy === oy;
@@ -100,7 +104,7 @@ export class Grid {
   // Where people walk: a path tile with nothing on it, a bridge, a tunnel or a feeding platform.
   isWalkable(tx, ty) {
     const t = this.getTile(tx, ty);
-    return !!t && (!!t.bridge || !!t.tunnel || !!t.platform || (t.ground === 'path' && t.occupant === null));
+    return !!t && (!!t.bridge || !!t.tunnel || (!!t.platform && !t.staff) || (t.ground === 'path' && t.occupant === null));
   }
 
   isFree(tx, ty) {

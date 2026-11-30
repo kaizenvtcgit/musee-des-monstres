@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { showPose, showKraken, FEEDING_PHASES } from '../../src/render/feedingshow.js';
+import { BALANCE } from '../../src/config/balance.js';
+import { showPose, showKraken, FEEDING_PHASES, keeperRoute, keeperTime } from '../../src/render/feedingshow.js';
 import { Grid } from '../../src/sim/grid.js';
 import { Wallet } from '../../src/sim/wallet.js';
 import { Builder } from '../../src/sim/build.js';
@@ -102,5 +103,41 @@ describe('showKraken: the kraken that comes to the basket', () => {
     const s2 = setup(['inside']);
     s2.b.showT = 5;
     expect(showKraken(s2.builder, s2.monsters, s2.b)).toBe(null);
+  });
+});
+
+describe('the keeper of the show: up the service stairs, through the staff gate, to the winch, and back', () => {
+  const E = BALANCE.feedingShowSec;
+  it('is not there long before or long after the show', () => {
+    expect(keeperRoute(-10.5)).toBe(null);
+    expect(keeperRoute(E + 10.5)).toBe(null);
+    expect(keeperRoute(null)).toBe(null);
+  });
+  it('comes from the path, opens the gate, goes through, closes it behind him, then walks to the winch', () => {
+    expect(keeperRoute(-10)).toMatchObject({ from: 0, to: 1, u: 0, walking: true, gate: 0 });
+    expect(keeperRoute(-7)).toMatchObject({ from: 1, to: 1, walking: false });
+    expect(keeperRoute(-7).gate).toBeCloseTo(0.5, 5);
+    expect(keeperRoute(-6)).toMatchObject({ from: 1, to: 2, walking: true, gate: 1 });
+    expect(keeperRoute(-5).gate).toBeCloseTo(0.5, 5);
+    expect(keeperRoute(-5)).toMatchObject({ from: 2, to: 2, walking: false });
+    expect(keeperRoute(-2)).toMatchObject({ from: 2, to: 3, walking: true, gate: 0 });
+  });
+  it('stays at the winch during the show, the gate shut', () => {
+    expect(keeperRoute(0)).toMatchObject({ from: 3, to: 3, walking: false, gate: 0 });
+    expect(keeperRoute(12)).toMatchObject({ from: 3, to: 3, walking: false, gate: 0 });
+  });
+  it('goes back the same way afterwards, shutting the gate behind him', () => {
+    expect(keeperRoute(E + 2)).toMatchObject({ from: 3, to: 2, walking: true });
+    expect(keeperRoute(E + 5).gate).toBeCloseTo(0.5, 5);
+    expect(keeperRoute(E + 6)).toMatchObject({ from: 2, to: 1, walking: true, gate: 1 });
+    expect(keeperRoute(E + 7).gate).toBeCloseTo(0.5, 5);
+    expect(keeperRoute(E + 9)).toMatchObject({ from: 1, to: 0, walking: true, gate: 0 });
+  });
+  it('keeperTime: before the show (announced), during it, and after one seen', () => {
+    expect(keeperTime({ phase: 'soon', left: 8 }, false)).toBe(-8);
+    expect(keeperTime({ phase: 'show', t: 4 }, true)).toBe(4);
+    expect(keeperTime({ phase: 'wait', t: 3 }, true)).toBe(E + 3);
+    // a game just loaded, no show seen: nobody walks off
+    expect(keeperTime({ phase: 'wait', t: 3 }, false)).toBe(null);
   });
 });

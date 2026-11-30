@@ -53,7 +53,7 @@ describe('walking onto a feeding platform', () => {
     w.yaw = Math.PI; // towards +z, at the back of the platform, not its door
     walk(w, 3);
     expect(Math.round(w.pos.z / T)).toBe(9);
-    w.pos = { x: 6 * T, z: 10.5 * T }; // on the deck
+    w.pos = { x: 5 * T, z: 10.5 * T }; // on the deck (the visitors' side)
     w.yaw = 0; // towards -z, over its back edge
     walk(w, 3);
     expect(Math.round(w.pos.z / T)).toBe(10);

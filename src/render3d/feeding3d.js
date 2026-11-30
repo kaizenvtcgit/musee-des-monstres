@@ -2,11 +2,12 @@
 // winch on the pontoon, its chain and the basket of fish it lowers into the basin during a show
 // (src/render/feedingshow.js gives where everything is at each instant).
 //
-// The model (src/assets/3d/feeding.glb.json, models/feeding) has six roots, each part in the frame of the decor:
+// The model (src/assets/3d/feeding.glb.json, models/feeding) has seven roots, each part in the frame of the decor:
 // Decor (the platform, +z toward the water, its pontoon on +x), Bati (the winch's frame, standing on y = 0, its
 // empties Ancrage_Tambour and Sortie_Chaine), Treuil (drum and cranks, centred on the drum's axis, along x),
 // Chaine (Chaine_Suspendue: 1 m hanging from y = 0 down; Chaine_Tambour: wound on the drum), Panier (the basket
-// hanging from y = 0, with its fish) and Poissons (loose fish, not used).
+// hanging from y = 0, with its fish), Poissons (loose fish, not used) and Portillon (the staff gate over the service
+// stairs, its leaf Battant turning round the hinge post).
 import * as THREE from 'three';
 import { quarterAngle } from '../sim/facing.js';
 import { BALANCE } from '../config/balance.js';
@@ -18,6 +19,14 @@ export const FEEDING_SHIFT = 0.43; // m: the decor moved toward the water in its
 const PLATE = new THREE.Vector3(3.13, 0.88, 4.05);
 // where the keeper of the show stands: on the pontoon, in front of the winch, facing its cranks (decor frame)
 const KEEPER_AT = new THREE.Vector3(3.13, 0.87, 3.2);
+// his way there (decor frame): the foot of the service stairs on the path, their top before the staff gate, past the
+// gate on the deck (out of the way of its leaf, which sweeps 1.3 m round its hinge), the winch
+// (src/render/feedingshow.js keeperRoute)
+const KEEPER_ROUTE = [
+  new THREE.Vector3(3.08, 0, -3.3), new THREE.Vector3(3.08, 0.7, -1.75), new THREE.Vector3(3.08, 0.87, 0.05), KEEPER_AT,
+];
+// the staff gate's leaf (models/feeding/kraken_portillon: hinged on the post at x 2.31) swings onto the deck
+const GATE_OPEN = Math.PI * 0.47;
 
 // The root of the model called `name` (the loader may have made the names unique: "Panier_1").
 const rootOf = (scene, name) => scene.children.find((c) => c.name === name || c.name.startsWith(`${name}_`));
@@ -100,11 +109,24 @@ export function buildFeedingPlatform(template, b, layout, T = 2.5, bottom = -4.2
     o.frustumCulled = true;
   });
 
+  // the staff gate over the service stairs, in place in the decor's frame; its leaf turns round its hinge
+  const gate = rootOf(scene, 'Portillon');
+  const leaf = gate ? childOf(gate, 'Battant') : null;
+  if (gate) inner.add(gate);
+  const leafRest = leaf ? leaf.rotation.y : 0;
+
   outer.updateMatrixWorld(true);
   const v = new THREE.Vector3();
   const exitY = exit ? exit.getWorldPosition(v).y : FEEDING_SCALE * (PLATE.y + 1.425);
   inner.localToWorld(v.copy(KEEPER_AT));
   const keeper = { x: v.x, y: BALANCE.feedingDeckHeight, z: v.z, rot: quarterAngle(b.rot ?? 0) };
+  // the keeper's way (src/render/feedingshow.js keeperRoute), in the world
+  const route = KEEPER_ROUTE.map((p) => inner.localToWorld(p.clone()));
+
+  // How open the staff gate is, 0 (shut) .. 1 (open onto the deck, almost a quarter turn).
+  function setGate(f) {
+    if (leaf) leaf.rotation.y = leafRest - Math.max(0, Math.min(1, f)) * GATE_OPEN;
+  }
 
   function update(t, drop) {
     const pose = showPose(t, drop);
@@ -116,6 +138,6 @@ export function buildFeedingPlatform(template, b, layout, T = 2.5, bottom = -4.2
     return pose;
   }
   update(null, Math.max(0.5, exitY));
-  return { group: outer, update, exitY, keeper };
+  return { group: outer, update, exitY, keeper, route, setGate };
 }
 
