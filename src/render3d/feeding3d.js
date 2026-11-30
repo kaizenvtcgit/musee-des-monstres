@@ -136,7 +136,7 @@ export function buildFeedingPlatform(template, b, layout, T = 2.5, bottom = -4.2
       winch.group.removeFromParent();
       winch.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
     }
-    winchMax = maxOut + 0.5;
+    winchMax = maxOut + 0.05;
     winch = buildWinchChain(chainMat, pulley?.material ?? chainMat, winchMax, { drum: treuil, pulley });
     bati?.add(winch.group);
     return winch;

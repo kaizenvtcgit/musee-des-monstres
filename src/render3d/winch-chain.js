@@ -7,12 +7,14 @@
 // both wheels turn just as fast as the chain runs over them.
 import * as THREE from 'three';
 
-export const DRUM = { y: 0.43, z: -0.08, r: 0.172, x0: -0.215, pitch: 0.036 }; // the coil: radius of the links' middles, first turn at x0, one turn beside the next
+// the coil: radius of the links' middles, first turn at x0 (by the flange), one turn `pitch` from the next (a
+// spiral groove in the drum keeps them apart, so that the coil is seen to grow and shrink)
+export const DRUM = { y: 0.43, z: -0.08, r: 0.172, x0: -0.215, pitch: 0.058 };
 export const GUIDE = { y: 1.457, z: 0.175, r: 0.06 }; // the guide sheave on top of the mast (the chain's radius round it)
 export const PULLEY = { y: 1.425, z: 0.913, r: 0.092 }; // Poulie_Mobile, the chain in its groove
 export const LINK = 0.032; // from one link to the next
 const HOOK = 0.03; // from the basket's ring to the middle of the last link
-const SPARE_TURNS = 3; // turns left on the drum when the basket is at its lowest
+const SPARE_TURNS = 1.25; // turns left on the drum when the basket is at its lowest
 const CIRC = 2 * Math.PI * DRUM.r;
 
 // The fixed part of the way, from Sortie_Chaine back to the foot of the guide sheave (x = 0): an arc-length curve.
