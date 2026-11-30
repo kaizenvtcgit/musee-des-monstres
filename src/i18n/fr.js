@@ -308,7 +308,7 @@ export const fr = {
   'activity.feedingPlatform': 'Nourrissage du kraken',
   'activity.labyrinth': 'Labyrinthe du minotaure',
   'building.labyrinth': 'Labyrinthe du minotaure',
-  'labyrinth.help': 'Un grand labyrinthe de pierre (8 × 7 cases d’herbe) : un bout d’allée est posé devant son entrée et sa sortie s’il n’y en a pas, à relier aux allées du parc. Les visiteurs le parcourent et en ressortent plus contents. Le couloir du fond, derrière ses grilles, attend le minotaure.',
+  'labyrinth.help': 'Un grand labyrinthe de haies (8 × 7 cases d’herbe) : un bout d’allée est posé devant son entrée et sa sortie s’il n’y en a pas, à relier aux allées du parc. Les visiteurs le parcourent et en ressortent plus contents. Le couloir du fond, derrière ses grilles, attend le minotaure.',
   'labyrinth.hint': 'Pose : Labyrinthe (un bout d’allée est posé devant son entrée et sa sortie)',
   'labyrinth.inside': 'Visiteurs dedans : {n}',
   'labyrinth.done': 'Visiteurs sortis : {n}',

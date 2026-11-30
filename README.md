@@ -82,10 +82,10 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
   - **Nourrissage du kraken** (2 000 pièces) : une plateforme au bord d'un bassin, son escalier sur une allée.
     Toutes les 3 minutes, un soigneur descend un panier de poissons au treuil et le kraken vient le chercher ; les
     visiteurs des environs montent regarder, chacun à sa place le long de la rambarde.
-  - **Labyrinthe du minotaure** (6 000 pièces) : un labyrinthe de pierre sur 8 × 7 cases d'herbe. Devant son entrée
+  - **Labyrinthe du minotaure** (6 000 pièces) : un labyrinthe de haies sur 8 × 7 cases d'herbe. Devant son entrée
     et sa sortie (en vert dans l'aperçu), un bout d'allée est posé avec lui s'il n'y en a pas (10 pièces chacun) :
     il reste à le relier aux allées du parc. Les visiteurs le parcourent
-    une fois par visite (parfois en se trompant de chemin, entre ses hauts murs de pierre) et en ressortent plus
+    une fois par visite (parfois en se trompant de chemin, entre ses hautes haies de buis) et en ressortent plus
     contents. Le couloir du fond,
     derrière ses deux grilles de fer, attend le minotaure : il effraiera les visiteurs sans pouvoir les atteindre.
 - **Gardien** : rattrape les monstres évadés (un « ! » au-dessus de sa tête pendant la poursuite).
@@ -163,10 +163,12 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
 - `labyrinth.glb.json` : le labyrinthe du minotaure (`models/labyrinth/labyrinthe_minotaure_complexe.glb`, modelé par
   l'auteur du jeu), 9 × 8 cellules de 2,15 m, mis à 0,964 pour tenir sur 8 × 7 cases. Ses nœuds vides
   (`Entree_Visiteurs`, `Sortie_Visiteurs`, `Entree_Minotaure`, `Attente_Minotaure`, `Minotaure_Embuscade`,
-  `Public_Embuscade`, `Minotaure_Final`, `Public_Final`) sont repris dans `src/config/labyrinth.js`. Le jeu monte
-  ses murs (× 1,9 : environ 2,65 m, on ne voit plus par-dessus) et les habille de textures photo (vieux moellons
-  `tex/maze-wall*`, dalles de calcaire `tex/maze-floor*`, ambientCG), plaquées selon les faces de ses blocs
-  (`src/render3d/labyrinth3d.js`). Refait par
+  `Public_Embuscade`, `Minotaure_Final`, `Public_Final`) sont repris dans `src/config/labyrinth.js`. Le jeu en fait un
+  labyrinthe de haies : une haie de buis taillée de 2,65 m (on ne voit pas par-dessus), construite d'un seul tenant
+  à partir de son plan (`hedgeGeometry`, `src/render3d/labyrinth3d.js`), les murs de pierre du modèle cachés ; ses
+  dalles deviennent une allée de gravier ; ses grilles de fer restent, dans une trouée de la haie. La texture de la
+  haie (`tex/maze-hedge*`) est dessinée par `python3 scripts/3d/hedge-texture.py` (petites feuilles qui se
+  chevauchent, leur relief), le gravier vient d'ambientCG. Refait par
   `npx @gltf-transform/cli optimize … --compress quantize --simplify false --join false --flatten false --instance
   false --palette false --prune false`, puis `glb-to-json.mjs`.
 - Les personnes ne sont pas dans `models/` (trop lourdes) : les originaux sont les dossiers glTF « Individual
@@ -183,7 +185,7 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
   `pine_sapling_small`, banc `painted_wooden_bench`, lampadaire `street_lamp_01`, poubelle `metal_trash_can`,
   arbuste `shrub_03`, pot `potted_plant_02`, jardinière `planter_box_01`, de [Poly Haven](https://polyhaven.com)
   (licence CC0), allégés avec gltf-transform.
-- Sols : textures photo de [ambientCG](https://ambientcg.com) (licence CC0) — pelouse Grass004, allées PavingStones070, enclos Lava003, Tiles093, Ground068, Snow013, Ground110, Ground111, Ground071, PavingStones138, Rock012, Snow015, Snow008A ; labyrinthe : murs Bricks099, dalles Tiles143.
+- Sols : textures photo de [ambientCG](https://ambientcg.com) (licence CC0) — pelouse Grass004, allées PavingStones070, enclos Lava003, Tiles093, Ground068, Snow013, Ground110, Ground111, Ground071, PavingStones138, Rock012, Snow015, Snow008A ; labyrinthe : gravier Gravel023 (la haie est dessinée par `scripts/3d/hedge-texture.py`).
 - Visiteurs et gardiens : packs « Ultimate Modular Men / Women » de [Quaternius](https://quaternius.com) (licence CC0).
 - Voitures du parking : « [Cars Pack](https://quaternius.com/packs/cars.html) » de Quaternius (licence CC0),
   originaux dans `models/cars/`.

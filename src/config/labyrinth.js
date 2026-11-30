@@ -1,9 +1,10 @@
 // The minotaur's labyrinth (models/labyrinth/labyrinthe_minotaure_complexe.glb, made by the user, in the game as
-// src/assets/3d/labyrinth.glb.json): a stone maze of 9 x 8 cells, 2.15 m each, its walls about 1.4 m high so that
-// one sees over them. Its first row (north, -z in the model) is the minotaur's corridor: walled off from the maze,
-// with two black iron grilles to look through, so that it can frighten the visitors without reaching them. The
-// minotaur comes in at its north-east corner (from its enclosure, later); the visitors come in at the south-west
-// corner and go out on the east side, right after the last grille.
+// src/assets/3d/labyrinth.glb.json): a stone maze of 9 x 8 cells, 2.15 m each, its walls about 1.4 m high. The game
+// makes it a hedge labyrinth, its hedges too high to see over (src/render3d/labyrinth3d.js). Its first row (north,
+// -z in the model) is the minotaur's corridor: walled off from the maze, with two black iron grilles to look
+// through, so that it can frighten the visitors without reaching them. The minotaur comes in at its north-east
+// corner (from its enclosure, later); the visitors come in at the south-west corner and go out on the east side,
+// right after the last grille.
 
 // The walls, from above (north up, as in the model seen from +y with -z up): `|` and `--` a wall, `G` the iron
 // grilles between the corridor and the maze (seen through, not passed). Measured on the model (rays between the
