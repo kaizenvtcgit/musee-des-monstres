@@ -16,11 +16,13 @@ const LIFT = 0.05; // m
 export const WALL_RAISE = 1.9;
 const HEDGE_TEX_M = 1.3; // m of hedge per copy of its leaves (src/assets/3d/tex/maze-hedge*, scripts/3d/hedge-texture.py)
 const GRAVEL_TEX_M = 2.0; // m of gravel per copy of its texture
-const STONE_TEX_M = 1.8; // m of wall per copy of its stones
+const STONE_TEX_M = 2.3; // m of wall per copy of its stones
 
 // Texture coordinates for a mesh of axis-aligned blocks, in metres of the model: each face takes the two axes it
 // lies along (a wall's side: along it and up; a top: x and z), `per` metres for one copy of the texture.
-function boxUv(mesh, toRoot, per) {
+// `shift`: each flat face moved along the texture by its own place (where it stands across: two parallel walls,
+// or the two sides of one, do not show the same stones).
+function boxUv(mesh, toRoot, per, shift = false) {
   const g = mesh.geometry;
   const pos = g.attributes.position, nor = g.attributes.normal;
   if (!pos || !nor) return;
@@ -31,9 +33,11 @@ function boxUv(mesh, toRoot, per) {
     p.fromBufferAttribute(pos, i).applyMatrix4(toRoot);
     n.fromBufferAttribute(nor, i).applyMatrix3(nm);
     const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
-    const [u, v] = ay >= ax && ay >= az ? [p.x, p.z] : ax >= az ? [p.z, p.y] : [p.x, p.y];
-    uv[2 * i] = u / per;
-    uv[2 * i + 1] = v / per;
+    const top = ay >= ax && ay >= az, side = !top && ax >= az;
+    const [u, v] = top ? [p.x, p.z] : side ? [p.z, p.y] : [p.x, p.y];
+    const across = shift ? (top ? p.y : side ? p.x : p.z) * (n.x + n.y + n.z > 0 ? 1 : -1.31) : 0;
+    uv[2 * i] = (u + across * 2.37) / per;
+    uv[2 * i + 1] = (v + across * 1.61) / per;
   }
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setAttribute('uv1', g.attributes.uv); // (the ambient occlusion map reads the same coordinates)
@@ -308,12 +312,12 @@ export function dressLabyrinth(root, tex) {
     name: 'Pierre', color: tex ? 0xd8d0c0 : 0x9a8c74, roughness: 1, metalness: 0, aoMapIntensity: 0.9,
     normalScale: new THREE.Vector2(1.4, 1.4), ...look('wall'),
   });
-  // (its stones not repeating: mixed with a turned, larger copy of themselves and shaded in patches, as the grounds
-  // are, src/render3d/grounds.js)
-  if (tex) antiTile(stoneMat, 0, true, STONE_TEX_M * 4);
+  // (its stones shaded in patches, as the grounds are, src/render3d/grounds.js; not mixed with a turned copy of
+  // themselves, which would tilt the courses)
+  if (tex) antiTile(stoneMat, 0, false, STONE_TEX_M * 4);
   const stone = new THREE.Mesh(stoneGeometry(top, walls), stoneMat);
   stone.name = 'Mur_Minotaure';
-  boxUv(stone, new THREE.Matrix4(), STONE_TEX_M);
+  boxUv(stone, new THREE.Matrix4(), STONE_TEX_M, true);
   root.add(stone);
   // and its tufts sticking out (fewer on modest devices: tex says so with lowTex)
   if (tex) {

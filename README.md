@@ -170,8 +170,8 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
   `tex/maze-hedge-sprig.webp`), les murs de pierre du modèle cachés ; ses
   dalles deviennent une allée de gravier ; ses grilles de fer restent. Tout autour du couloir du minotaure (le mur qui le sépare du
   labyrinthe, son mur nord avec sa porte, ses deux bouts), les murs sont en pierre, plus solides (`mazeWalls`,
-  `stoneGeometry` : pierres irrégulières `tex/maze-wall*` qui ne se répètent pas, mêlées comme les sols par
-  `antiTile`, piliers de part et d'autre des grilles et de la porte, couvertines sur le dessus) ; les haies qui y
+  `stoneGeometry` : pierres irrégulières `tex/maze-wall*`, décalées face par face pour que deux murs
+  parallèles ne montrent pas les mêmes pierres, nuancées par plaques comme les sols (`antiTile`), piliers de part et d'autre des grilles et de la porte, couvertines sur le dessus) ; les haies qui y
   arrivent s'arrêtent contre la pierre. La texture de la
   haie (`tex/maze-hedge*`) est composée par `python3 scripts/3d/hedge-texture.py` à partir de vraies feuilles
   photographiées (ambientCG LeafSet022 et LeafSet024) : des milliers, tournées et empilées en profondeur, avec leur
