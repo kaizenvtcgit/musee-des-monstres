@@ -89,9 +89,24 @@ describe('the labyrinth: its maze', () => {
 });
 
 describe('the labyrinth: placing it', () => {
-  it('needs free grass and a path at its entrance and at its exit', () => {
-    const none = setup({ paths: false });
-    expect(checkLabyrinth(none.builder, 10, 10, 0)).toMatchObject({ ok: false, reason: 'labyrinthNoPath' });
+  it('lays a bit of path at its entrance and at its exit where there is none, paid with it', () => {
+    const s = setup({ paths: false });
+    const money = s.wallet.money;
+    const r = s.builder.placeBuilding('labyrinth', 10, 10, { rot: 0 });
+    expect(r.ok).toBe(true);
+    expect(s.wallet.money).toBe(money - BALANCE.labyrinthCost - 2 * BALANCE.pathCost);
+    expect(s.grid.isPath(6, 14)).toBe(true);
+    expect(s.grid.isPath(14, 8)).toBe(true);
+    expect(s.grid.isWalkable(6, 14)).toBe(true);
+  });
+
+  it('needs grass or a plain path at its entrance and exit, not something built there', () => {
+    const s = setup({ paths: false });
+    s.builder.placeBuilding('decoration', 14, 8, { look: 'parkBench' });
+    expect(checkLabyrinth(s.builder, 10, 10, 0)).toMatchObject({ ok: false, reason: 'labyrinthNoPath', bad: [{ tx: 14, ty: 8 }] });
+  });
+
+  it('needs free grass under it; the paths at its feet stay', () => {
     const s = setup();
     const money = s.wallet.money;
     const r = s.builder.placeBuilding('labyrinth', 10, 10, { rot: 0 });

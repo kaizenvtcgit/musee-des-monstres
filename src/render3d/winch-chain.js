@@ -118,7 +118,11 @@ export function buildWinchChain(material, metal, maxOut, { drum, pulley } = {}) 
     group.add(c);
   }
   group.add(sheave);
-  group.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  group.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    o.userData.ownGeometry = true;
+  });
 
   const drumRest = drum ? drum.rotation.x : 0, pulleyRest = pulley ? pulley.rotation.x : 0;
   const m = new THREE.Matrix4(), side = new THREE.Vector3(), fwd = new THREE.Vector3(), X = new THREE.Vector3(1, 0, 0);

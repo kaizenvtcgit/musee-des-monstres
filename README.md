@@ -51,6 +51,12 @@ Le parc est en 3D, vu du dessus.
 **Outils** (barre du bas) : le clic gauche utilise l'outil sur la case visée, quel que soit l'angle de la caméra ;
 un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** revient à la Sélection.
 
+**Orienter ce qu'on pose** (stands, boutique, mobilier, pupitre, distributeur, abris, plateforme, labyrinthe) : on
+voit le vrai modèle en transparence là où il ira, déjà tourné (teinté de rouge s'il ne peut pas aller là). Pour le
+tourner : **appuyer** sur la case où le poser, **glisser** vers le côté où il doit regarder (haut, bas, gauche ou
+droite), **relâcher**. Un simple clic le pose comme il vient (un stand face à l'allée). Le sens choisi est gardé
+pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
+
 - **Sélection** : clic sur un monstre, un visiteur, un gardien, un bâtiment ou un enclos pour ouvrir sa fiche.
   Clique sur la **tente** (base d'expédition) pour lancer une expédition, puis sur l'**incubateur** pour placer le
   monstre né (on voit les œufs dedans, qui brillent et bougent à l'approche de l'éclosion).
@@ -76,8 +82,9 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
   - **Nourrissage du kraken** (2 000 pièces) : une plateforme au bord d'un bassin, son escalier sur une allée.
     Toutes les 3 minutes, un soigneur descend un panier de poissons au treuil et le kraken vient le chercher ; les
     visiteurs des environs montent regarder, chacun à sa place le long de la rambarde.
-  - **Labyrinthe du minotaure** (6 000 pièces) : un labyrinthe de pierre sur 8 × 7 cases d'herbe ; son entrée et sa
-    sortie (en vert dans l'aperçu) doivent donner sur une allée, **R** pour le tourner. Les visiteurs le parcourent
+  - **Labyrinthe du minotaure** (6 000 pièces) : un labyrinthe de pierre sur 8 × 7 cases d'herbe. Devant son entrée
+    et sa sortie (en vert dans l'aperçu), un bout d'allée est posé avec lui s'il n'y en a pas (10 pièces chacun) :
+    il reste à le relier aux allées du parc. Les visiteurs le parcourent
     une fois par visite (parfois en se trompant de chemin) et en ressortent plus contents. Le couloir du fond,
     derrière ses deux grilles de fer, attend le minotaure : il effraiera les visiteurs sans pouvoir les atteindre.
 - **Gardien** : rattrape les monstres évadés (un « ! » au-dessus de sa tête pendant la poursuite).

@@ -94,11 +94,13 @@ export class Builder {
     const c = checkLabyrinth(this, tx, ty, rot);
     if (!c.ok) return fail(c.reason);
     const price = opts.free ? 0 : BUILDING_DEFS.labyrinth.price;
-    if (!this.wallet.spend(price)) return fail('noMoney');
+    if (!this.wallet.spend(opts.free ? 0 : c.cost)) return fail('noMoney');
     const id = `labyrinth${this.nextId++}`;
     const { x0, y0, x1, y1 } = c.layout.rect;
     this.buildings.set(id, { id, type: 'labyrinth', x0, y0, x1, y1, price, fixed: false, rot });
     this.#fillRect(x0, y0, x1, y1, id);
+    // a bit of path at its entrance and at its exit, where there was none
+    for (const f of c.stubs) this.grid.setGround(f.tx, f.ty, 'path');
     return { ok: true, id };
   }
 

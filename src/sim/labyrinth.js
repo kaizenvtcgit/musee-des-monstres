@@ -3,6 +3,8 @@
 // dead end, and back), and come out on its side, happier. The minotaur's corridor along its back, behind the iron
 // grilles, waits for the minotaur (later: its gate opens on the path behind the labyrinth's north-east corner).
 //
+// Its entrance and its exit always open on a path: where there is none yet, a bit of path is laid with it.
+//
 // Its own frame (src/sim/facing.js): it faces +y at rot 0 (the visitors' entrance on that side, the model's +z);
 // the anchor (tx, ty) is the local tile (0, 0). Tiles: dx -4..3, dy -3..3. The entrance's foot (-4, 4), the exit's
 // foot (4, -2), the minotaur's gate (3, -4).
@@ -55,7 +57,8 @@ export function labyrinthOf(b) {
   return labyrinthLayout(a.tx, a.ty, b.rot);
 }
 
-// Whether a labyrinth fits there: its 56 tiles free grass, a plain path at the foot of its entrance and of its exit.
+// Whether a labyrinth fits there: its 56 tiles free grass; at the foot of its entrance and of its exit, a plain path
+// or free grass, where a bit of path will be laid with it (`stubs`, paid with it: `cost`).
 export function checkLabyrinth(builder, tx, ty, rot) {
   const { grid } = builder;
   const layout = labyrinthLayout(tx, ty, rot);
@@ -68,9 +71,11 @@ export function checkLabyrinth(builder, tx, ty, rot) {
     const t = grid.getTile(f.tx, f.ty);
     return grid.isPath(f.tx, f.ty) && t.occupant === null && !t.stair && !t.ramp && !t.axis && !t.platform;
   };
-  bad = [layout.footIn, layout.footOut].filter((f) => !plain(f));
+  const feet = [layout.footIn, layout.footOut];
+  bad = feet.filter((f) => !plain(f) && !(grid.isFree(f.tx, f.ty) && !builder.isBlocked(f.tx, f.ty)));
   if (bad.length) return no('labyrinthNoPath', bad);
-  return { ok: true, layout };
+  const stubs = feet.filter((f) => !plain(f));
+  return { ok: true, layout, stubs, cost: BALANCE.labyrinthCost + stubs.length * BALANCE.pathCost };
 }
 
 // The way to place a labyrinth clicked on (tx, ty) without a turn chosen: the first that fits, else 0.

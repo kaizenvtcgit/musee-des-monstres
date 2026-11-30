@@ -182,8 +182,11 @@ class UI {
     if (tool.type === 'snack' && tool.look) hint = t('furniture.hint', { name: t(`snack.${tool.look}`) });
     if (tool.type === 'decor') hint = t('decor.hint', { habitat: t(`habitat.${tool.habitat}`).toLowerCase(), name: t(`decor.${tool.decor}`) });
     if (tool.type === 'snack' && tool.variant) hint = t('stand.hint', { name: t(`stand.${tool.variant}`) });
-    // what is being placed can be turned (R or this button)
-    this.el('rotate').style.display = this.scene?.constructor.ROTATABLE?.has(tool.type) ? 'block' : 'none';
+    // what is being placed can be turned: by dragging from where it goes toward where it should face, or R, or
+    // this button
+    const turns = !!this.scene?.constructor.ROTATABLE?.has(tool.type);
+    this.el('rotate').style.display = turns ? 'block' : 'none';
+    if (turns) hint = hint ? `${hint} · ${t('tool.dragToTurn')}` : t('tool.dragToTurn');
     // the path tool digs tunnels under the basins in its underground mode (U or this button)
     this.el('underground').style.display = tool.type === 'path' ? 'block' : 'none';
     this.el('underground').classList.toggle('active', tool.type === 'path' && !!tool.under);
