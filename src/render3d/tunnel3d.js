@@ -15,7 +15,8 @@ export function buildTunnels(world, T) {
   if (!tunnels.length) return group;
   const F = BALANCE.tunnelFloor, R = TUBE_RADIUS, HW = TUBE_WALL, V = F + HW, BASE = F - 0.2, STEPS = 16;
   const glass = new THREE.MeshPhysicalMaterial({
-    color: 0xb8ecf4, transparent: true, opacity: 0.16, roughness: 0.04, metalness: 0, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 1.4,
+    // barely there: seen through the water from above it must not look like walls of light
+    color: 0x9fd2dc, transparent: true, opacity: 0.1, roughness: 0.15, metalness: 0, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 0.25,
   });
   const parapet = new THREE.MeshPhysicalMaterial({ color: 0xcfeff5, transparent: true, opacity: 0.32, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false });
   const metal = new THREE.MeshStandardMaterial({ color: 0x3c4a52, metalness: 0.7, roughness: 0.35 });

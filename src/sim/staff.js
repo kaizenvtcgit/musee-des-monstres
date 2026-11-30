@@ -1,7 +1,8 @@
-import { centerOf } from './enclosure.js';
+import { centerOf, containsTile } from './enclosure.js';
 import { BALANCE } from '../config/balance.js';
 import { SPECIES } from '../config/species.js';
 import { findPath, findNearest } from './pathfinding.js';
+import { feed } from './monsters.js';
 import { scare, WALK_SPEED, RUN_SPEED } from './visitors.js';
 
 const MONSTER_SPEED = 1;
@@ -22,6 +23,8 @@ export function hireKeeper(keepers, wallet, spawnTile) {
     pos: { x: spawnTile.tx, y: spawnTile.ty },
     tile: { ...spawnTile },
     state: 'patrol', // 'patrol' | 'chasing'
+    enclosureId: null, // the enclosure it looks after (the Staff menu), or null: it patrols the park
+    careStatus: null, // while looking after it: 'travel' | 'watch' | 'blocked' | 'noMoney'
     targetMonsterId: null,
     path: null,
     goalKey: null,
@@ -161,6 +164,18 @@ export function updateKeeper(k, ctx, dt) {
     return;
   }
 
+  // assigned to an enclosure: goes there and feeds its hungry monsters (its enclosure gone: patrols again)
+  const enclosure = ctx.builder.enclosures.get(k.enclosureId);
+  if (enclosure) {
+    tendEnclosure(k, enclosure, ctx, dt);
+    return;
+  }
+  k.enclosureId = null;
+  if (k.careStatus) {
+    k.path = null;
+    k.careStatus = null;
+  }
+
   // patrol: random walk on path tiles; if standing on grass, walk back to the nearest path
   if ((!k.path || k.path.length === 0) && !ctx.grid.isPath(k.tile.tx, k.tile.ty)) {
     k.path = findNearest(ctx.grid, k.tile, (x, y) => ctx.grid.isPath(x, y)) || [];
@@ -170,6 +185,40 @@ export function updateKeeper(k, ctx, dt) {
     k.path = options.length ? [options[Math.floor(ctx.rng() * options.length)]] : [];
   }
   followPath(k, WALK_SPEED * dt);
+}
+
+// A keeper looking after an enclosure: walks to a free tile against it, then stays there and feeds (paying
+// BALANCE.feedCost each time) every monster of the enclosure hungrier than BALANCE.keeperFeedThreshold.
+function tendEnclosure(k, enclosure, ctx, dt) {
+  const { grid } = ctx;
+  const goalKey = `care:${enclosure.id}:${grid.version}`;
+  if (!k.path || k.goalKey !== goalKey) {
+    const against = (x, y) => grid.getTile(x, y).occupant === null
+      && grid.neighbors4(x, y).some((n) => containsTile(enclosure, n.tx, n.ty));
+    k.path = findNearest(grid, k.tile, against);
+    k.goalKey = goalKey;
+    if (!k.path) {
+      k.path = [];
+      k.careStatus = 'blocked';
+    } else k.careStatus = 'travel';
+  }
+  if (k.careStatus === 'blocked') return;
+  // finish at the tile centre even if the patrol was interrupted mid-step
+  if (k.path.length) {
+    followPath(k, WALK_SPEED * dt);
+    return;
+  }
+  if (!step(k, k.tile, WALK_SPEED * dt)) return;
+  k.careStatus = 'watch';
+  for (const id of enclosure.monsterIds) {
+    const monster = ctx.monsters.get(id);
+    if (!monster || monster.state !== 'enclosed' || monster.hunger < BALANCE.keeperFeedThreshold) continue;
+    if (!ctx.wallet.spend(BALANCE.feedCost)) {
+      k.careStatus = 'noMoney';
+      break;
+    }
+    feed(monster);
+  }
 }
 
 function followPath(k, budget) {

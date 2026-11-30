@@ -30,6 +30,7 @@ Puis ouvre l'adresse affichée (http://localhost:5180).
 | `node scripts/render-model/render-ground.mjs` | Refait les icônes des sols (allée, habitats) à partir de textures photo, téléchargées automatiquement |
 | `node scripts/3d/glb-to-json.mjs fichier.glb` | Emballe un modèle `.glb` dans un `.glb.json` (voir « Modèles 3D ») |
 | `node scripts/3d/atm-to-glb.cjs` | Refait le distributeur de billets (`src/assets/3d/atm.glb.json`) à partir de `models/parking/` (détails en tête du script) |
+| `node scripts/3d/feeding-to-glb.mjs` | Réunit les six modèles de la plateforme de nourrissage du kraken (`models/feeding/`) en un `.glb`, puis `src/assets/3d/feeding.glb.json` (détails en tête du script) |
 | `node scripts/3d/cars-to-glb.cjs` | Refait les voitures du parking (`src/assets/3d/cars.glb.json`) à partir de `models/cars/*.fbx` (détails en tête du script) |
 
 ## Comment jouer

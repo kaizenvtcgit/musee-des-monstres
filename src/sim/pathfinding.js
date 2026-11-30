@@ -8,7 +8,7 @@ export function findPath(grid, from, to, { allowGrass = false } = {}) {
   const walkable = (x, y) => {
     if (key(x, y) === goal) return true;
     const t = grid.getTile(x, y);
-    if (t?.bridge || t?.tunnel) return true;
+    if (t?.bridge || t?.tunnel || t?.platform) return true;
     if (!t || t.occupant !== null) return false;
     return allowGrass || t.ground === 'path';
   };
@@ -39,7 +39,7 @@ export function findNearest(grid, from, isGoal) {
     for (const n of grid.neighbors4(cur.tx, cur.ty)) {
       const k = key(n.tx, n.ty);
       const t = grid.getTile(n.tx, n.ty);
-      if (prev.has(k) || (t.occupant !== null && !t.bridge && !t.tunnel) || !grid.canStep(cur.tx, cur.ty, n.tx, n.ty)) continue;
+      if (prev.has(k) || (t.occupant !== null && !t.bridge && !t.tunnel && !t.platform) || !grid.canStep(cur.tx, cur.ty, n.tx, n.ty)) continue;
       prev.set(k, key(cur.tx, cur.ty));
       if (isGoal(n.tx, n.ty)) return stairDetours(grid, from, rebuild(prev, k, grid.w));
       queue.push(n);

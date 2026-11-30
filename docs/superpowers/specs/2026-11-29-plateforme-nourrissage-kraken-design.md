@@ -147,3 +147,11 @@ grille revient.
 - Un panier ou une chaîne qui traverse le kraken, le ponton, ou un tunnel vitré sous le bassin.
 - Un kraken qui n'est jamais nourri parce que le spectacle est sauté sans que le joueur le voie (la fiche doit dire
   pourquoi).
+
+## Ajout : pose dans le bassin (demandé ensuite par l'utilisateur)
+Il fallait laisser 2 rangées d'herbe entre l'allée et le bassin, ce qui était pénible. Maintenant, si l'allée longe
+directement la clôture, la plateforme se pose **dans le bassin**, sur ses deux premières rangées d'eau, avec ses
+escaliers sur l'allée (`inWater` sur le bâtiment). Ses cases restent celles du bassin. Le kraken contourne son socle,
+et on ne peut rien poser dessous (abri, décoration, pont). Démolir la case enlève d'abord la plateforme, et démolir
+le bassin l'enlève aussi. La clôture côté allée ne s'ouvre qu'au pied des deux escaliers. Il faut au moins 4 rangées
+d'eau dans ce sens, pour le ponton. La pose sur l'herbe reste possible quand il y a la place.

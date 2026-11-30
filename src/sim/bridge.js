@@ -3,6 +3,7 @@
 // tile of the trace; the tile just before and just after are its stairs (plain paths on the ground).
 import { BALANCE } from '../config/balance.js';
 import { ENCLOSURE_DECOR } from '../config/decor.js';
+import { underPontoon, platformFootAt } from './feeding.js';
 
 const isNeighbour = (a, b) => Math.abs(a.tx - b.tx) + Math.abs(a.ty - b.ty) === 1;
 const same = (a, b) => a.tx === b.tx && a.ty === b.ty;
@@ -57,21 +58,21 @@ export function checkBridge(grid, builder, trace) {
     if (!t || t.bridge || t.tunnel) return true;
     const e = enclosureAt(c);
     if (!e) return !grid.isFree(c.tx, c.ty) && !(t.ground === 'path' && t.occupant === null);
-    if (builder.shelterAt(c.tx, c.ty)) return true;
+    if (builder.shelterAt(c.tx, c.ty) || underPontoon(builder, c.tx, c.ty)) return true;
     const d = (e.decor ?? []).find((x) => x.tx === c.tx && x.ty === c.ty);
     return !!d && !ENCLOSURE_DECOR[d.type]?.low;
   });
   // under the deck between two enclosures: grass only (a path there would be cut by the deck)
   bad.push(...trace.slice(first, last + 1).filter((c, i) => !inside[first + i] && !grid.isFree(c.tx, c.ty)));
-  // the stairs of another bridge
-  bad.push(...[trace[first - 1], trace[last + 1]].filter((c) => grid.getTile(c.tx, c.ty).stair || grid.getTile(c.tx, c.ty).ramp));
+  // the stairs of another bridge, the ramp of a tunnel, the foot of the stairs of a feeding platform
+  bad.push(...[trace[first - 1], trace[last + 1]].filter((c) => grid.getTile(c.tx, c.ty).stair || grid.getTile(c.tx, c.ty).ramp || platformFootAt(builder, c.tx, c.ty)));
   if (bad.length) return fail('bridgeBlocked', bad);
   const deck = trace.slice(first, last + 1).map(cell);
   const toward = (s, d) => ({ tx: s.tx, ty: s.ty, dx: d.tx - s.tx, dy: d.ty - s.ty });
   const stairs = [toward(trace[first - 1], trace[first]), toward(trace[last + 1], trace[last])];
   // the foot of each flight of steps (the tile beyond, away from the deck): where one gets on and off
   const feet = stairs.map((s) => ({ tx: s.tx - s.dx, ty: s.ty - s.dy }));
-  const badFeet = feet.filter((c) => !grid.isFree(c.tx, c.ty) && !(grid.isPath(c.tx, c.ty) && grid.getTile(c.tx, c.ty).occupant === null));
+  const badFeet = feet.filter((c) => (!grid.isFree(c.tx, c.ty) && !(grid.isPath(c.tx, c.ty) && grid.getTile(c.tx, c.ty).occupant === null)) || platformFootAt(builder, c.tx, c.ty));
   if (badFeet.length) return fail('bridgeEnds', badFeet);
   const paths = [...trace, ...feet].filter((c, i, all) => grid.isFree(c.tx, c.ty) && all.findIndex((x) => same(x, c)) === i).map(cell);
   const cost = deck.length * BALANCE.bridgeCostPerTile + paths.filter((c) => !deck.some((d) => same(c, d))).length * BALANCE.pathCost;

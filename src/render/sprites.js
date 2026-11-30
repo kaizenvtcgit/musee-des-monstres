@@ -59,12 +59,14 @@ const isPerson = (name) => name.startsWith('person-');
 // - visitorKinds: when visitors watch it, it prefers these actions (it loves company);
 // - sleep.stretchAfter: it stretches after its nap;
 // - cold, heavy: its sounds on the moments of its events file (src/render/monsterfx.js);
-// - floats: it floats above the ground (the ghost): it passes over every decoration.
+// - floats: it floats above the ground (the ghost): it passes over every decoration;
+// - fireBreath: { chance, seconds }: an idle action may be a breath of fire (the dragon, src/render/firebreath.js),
+//   played over its idle animation, only toward where the flames stay in its enclosure.
 export const MONSTER_FX = {
   // the walking speeds match how fast the planted foot of the 3D model moves back (its height in the 3D view,
   // src/render3d/park-scene.js, 2.5 m per tile), so the feet do not slide on the ground.
   // The dragon's Walk clip is played a little faster than authored (12 fps instead of 10).
-  dragonnet: { walkSpeed: 0.15 },
+  dragonnet: { walkSpeed: 0.15, fireBreath: { chance: 0.4, seconds: 2.8 } },
   spectre: {
     idleAlso: ['threat'], actionLoops: { sleep: 2 }, actionGap: [6, 15], floats: true,
   },

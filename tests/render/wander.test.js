@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createWanderer, stepWander, findFreeSpot, LURE_CHANCE } from '../../src/render/wander.js';
+import { createWanderer, stepWander, findFreeSpot, enclosureBounds, inBounds, WALL_INSET, LURE_CHANCE } from '../../src/render/wander.js';
 import { createRng } from '../../src/sim/rng.js';
 
 const bounds = { minX: 0, maxX: 6, minY: 0, maxY: 4 };
@@ -76,6 +76,50 @@ describe('per-monster pace', () => {
     w.goal = { x: 1.6, y: 1 };
     stepWander(w, [], bounds, 1, () => 0.5); // arrives: rests 8 s
     expect(w.rest).toBeCloseTo(8, 5);
+  });
+});
+
+describe('enclosureBounds', () => {
+  it('keeps the whole monster inside the walls', () => {
+    const b = enclosureBounds([{ x0: 0, y0: 0, x1: 5, y1: 4 }], 0.75);
+    // the inner side of the walls: -0.5 + WALL_INSET and 5.5 - WALL_INSET
+    expect(b.minX - 0.75).toBeCloseTo(-0.5 + WALL_INSET);
+    expect(b.maxX + 0.75).toBeCloseTo(5.5 - WALL_INSET);
+    expect(b.minY - 0.75).toBeCloseTo(-0.5 + WALL_INSET);
+    expect(b.maxY + 0.75).toBeCloseTo(4.5 - WALL_INSET);
+  });
+
+  it('gives a bigger monster less room', () => {
+    const small = enclosureBounds([{ x0: 0, y0: 0, x1: 5, y1: 4 }], 0.5);
+    const big = enclosureBounds([{ x0: 0, y0: 0, x1: 5, y1: 4 }], 1);
+    expect(big.maxX - big.minX).toBeLessThan(small.maxX - small.minX);
+  });
+
+  it('keeps it in the middle of an enclosure too narrow for it', () => {
+    const b = enclosureBounds([{ x0: 0, y0: 0, x1: 1, y1: 6 }], 1);
+    expect(b.minX).toBe(0.5);
+    expect(b.maxX).toBe(0.5);
+  });
+
+  it('in an L-shaped enclosure, keeps it away from the inner corner', () => {
+    const L = [{ x0: 0, y0: 0, x1: 7, y1: 2 }, { x0: 0, y0: 0, x1: 2, y1: 7 }];
+    const b = enclosureBounds(L, 0.8);
+    expect(inBounds(b, 1, 1)).toBe(true);
+    expect(inBounds(b, 5, 1)).toBe(true);
+    expect(inBounds(b, 1, 5)).toBe(true);
+    // just beyond the arms: its body would pass through the walls of the corner
+    expect(inBounds(b, 2.5, 2.5)).toBe(false);
+    expect(inBounds(b, 5, 6)).toBe(false);
+  });
+
+  it('every spot found is one where it fits', () => {
+    const rng = createRng(4);
+    const L = [{ x0: 0, y0: 0, x1: 7, y1: 2 }, { x0: 0, y0: 0, x1: 2, y1: 7 }];
+    const b = enclosureBounds(L, 0.8);
+    for (let i = 0; i < 40; i++) {
+      const p = findFreeSpot(b, [], 0.5, rng);
+      expect(inBounds(b, p.x, p.y)).toBe(true);
+    }
   });
 });
 

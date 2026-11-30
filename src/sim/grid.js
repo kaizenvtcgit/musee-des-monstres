@@ -2,7 +2,7 @@ export class Grid {
   constructor(w, h) {
     this.w = w;
     this.h = h;
-    this.tiles = Array.from({ length: w * h }, () => ({ ground: 'grass', occupant: null, bridge: null, stair: null, tunnel: null, ramp: null }));
+    this.tiles = Array.from({ length: w * h }, () => ({ ground: 'grass', occupant: null, bridge: null, stair: null, tunnel: null, ramp: null, axis: null, platform: null, door: null }));
     this.version = 0; // bumped on every change, lets the renderer redraw lazily
   }
 
@@ -32,8 +32,10 @@ export class Grid {
   }
 
   // The stairs of a bridge (its id): the path tile at one end of its deck, the only way on and off.
-  setStair(tx, ty, id) {
+  // `axis`: which way it is walked ('x' or 'y'): its sides have railings (see canStep).
+  setStair(tx, ty, id, axis = null) {
     this.getTile(tx, ty).stair = id;
+    this.getTile(tx, ty).axis = id ? axis : null;
     this.version++;
   }
 
@@ -45,17 +47,40 @@ export class Grid {
   }
 
   // The ramp of a tunnel (its id): the path tile at one end of its tube, the only way in and out.
-  setRamp(tx, ty, id) {
+  setRamp(tx, ty, id, axis = null) {
     this.getTile(tx, ty).ramp = id;
+    this.getTile(tx, ty).axis = id ? axis : null;
+    this.version++;
+  }
+
+  // A kraken feeding platform (its id, or null) on this tile (src/sim/feeding.js).
+  setPlatform(tx, ty, id) {
+    this.getTile(tx, ty).platform = id;
+    this.version++;
+  }
+
+  // The door of a feeding platform: the way from this tile down its stairs ({ dx, dy }), or null.
+  setDoor(tx, ty, dir) {
+    this.getTile(tx, ty).door = dir;
     this.version++;
   }
 
   // Whether someone may step from one tile to its neighbour as far as bridges and tunnels go: onto or off a
   // deck only from its own deck or its stairs (never through its railing, never from one bridge to another),
-  // into or out of a tube only from its own tube or its ramps.
+  // into or out of a tube only from its own tube or its ramps. Stairs and ramps (their `axis`) are walked only
+  // along their way: from their foot, or to their deck or tube, never across their railings.
+  // A feeding platform is walked freely on its own tiles, stepped onto or off only between its door and the
+  // tile in front of its stairs (door + `door`), never from one platform to another.
   canStep(ax, ay, bx, by) {
     const a = this.getTile(ax, ay), b = this.getTile(bx, by);
     if (!a || !b) return false;
+    if (a.platform || b.platform) {
+      if (a.platform && b.platform) return a.platform === b.platform;
+      const [p, px, py, ox, oy] = a.platform ? [a, ax, ay, bx, by] : [b, bx, by, ax, ay];
+      return !!p.door && px + p.door.dx === ox && py + p.door.dy === oy;
+    }
+    const across = (t) => !!t.axis && (t.axis === 'x') !== (ax !== bx);
+    if (across(a) || across(b)) return false;
     const ca = a.bridge ?? a.tunnel ?? null, cb = b.bridge ?? b.tunnel ?? null;
     if (!ca && !cb) return true;
     if (ca && cb) return ca === cb;
@@ -72,10 +97,10 @@ export class Grid {
     return !!t && !!t.tunnel;
   }
 
-  // Where people walk: a path tile with nothing on it, a bridge or a tunnel.
+  // Where people walk: a path tile with nothing on it, a bridge, a tunnel or a feeding platform.
   isWalkable(tx, ty) {
     const t = this.getTile(tx, ty);
-    return !!t && (!!t.bridge || !!t.tunnel || (t.ground === 'path' && t.occupant === null));
+    return !!t && (!!t.bridge || !!t.tunnel || !!t.platform || (t.ground === 'path' && t.occupant === null));
   }
 
   isFree(tx, ty) {

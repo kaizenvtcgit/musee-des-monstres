@@ -4,11 +4,11 @@ import {
   preloadSprites, directionIndex, createAnimations, hasAnimation, hasFlyAnimation, hasThreatAnimation, idleActions,
   visitorLook, hasPerson, personDirection, monsterFx, MONSTER_EVENTS,
 } from './sprites.js';
-import { createWanderer, stepWander, findFreeSpot } from './wander.js';
+import { createWanderer, stepWander, findFreeSpot, enclosureBounds, inBounds } from './wander.js';
 import { eventSounds } from './monsterfx.js';
 import { straightLine, pathLineCost } from './pathline.js';
 import { shelterSpots, stepShelterVisit, shelterRadius } from './shelterpath.js';
-import { canStepOver } from './stepover.js';
+import { canStepOver, reachTiles } from './stepover.js';
 import { enclosurePrice, shelterSize } from '../sim/build.js';
 import { t as tr } from '../i18n/index.js';
 import { faceToPath } from '../sim/facing.js';
@@ -16,11 +16,16 @@ import { traceToward, checkBridge, pierTiles } from '../sim/bridge.js';
 import { checkTunnel } from '../sim/tunnel.js';
 import { BALANCE } from '../config/balance.js';
 import { Sounds } from './sound.js';
+import { fireBreathDir } from './firebreath.js';
 import { ENCLOSURE_DECOR } from '../config/decor.js';
 import { HABITAT_FAMILY, habitatFits } from '../config/species.js';
 import { rectsOf, containsTile } from '../sim/enclosure.js';
 import { capacity } from '../sim/breeding.js';
+import { lecternSpotOk } from '../sim/lectern.js';
+import { PATH_FURNITURE, pathSpotOk, pathFacing } from '../sim/pathfurniture.js';
 import { canPlaceParking, parkingTiles, parkingRow, isOnParking, PARKING_W } from '../sim/parking.js';
+import { checkPlatform, platformLayout, autoPlatformRot, layoutOf } from '../sim/feeding.js';
+import { showKraken, FEEDING_PHASES } from './feedingshow.js';
 
 // The car park tool: the car park is centred on the pointed column (it always sits against the park).
 const parkingX = (tile) => Math.round(tile.tx - (PARKING_W - 1) / 2);
@@ -82,9 +87,9 @@ export class GameScene extends Phaser.Scene {
   // rest, repeat, never through another monster of the same enclosure. Returns the drawn position.
   wanderInEnclosure(m, entry, e, dt) {
     const r = MONSTER_RADIUS[m.speciesId] ?? 0.5;
-    // the bounding box, and for an L-shaped (merged) enclosure, which points are really inside
-    const bounds = { minX: e.x0 - 0.1, maxX: e.x1 + 0.1, minY: e.y0 - 0.1, maxY: e.y1 + 0.1 };
-    if (rectsOf(e).length > 1) bounds.inside = (x, y) => containsTile(e, Math.round(x), Math.round(y));
+    // where it may stand with nothing of it through the walls (its size in the 3D view), and for an L-shaped
+    // (merged) enclosure, which points are really inside
+    const bounds = enclosureBounds(rectsOf(e), reachTiles(m.speciesId));
     const others = [];
     for (const id of e.monsterIds) {
       if (id === m.id) continue;
@@ -101,6 +106,11 @@ export class GameScene extends Phaser.Scene {
     const decorAt = (tx, ty) => (e.decor ?? []).some((d) => d.tx === tx && d.ty === ty);
     for (const b of this.world.builder.bridges.values()) {
       for (const p of pierTiles(b, decorAt)) if (containsTile(e, p.tx, p.ty)) others.push({ x: p.tx, y: p.ty, r: PIER_RADIUS });
+    }
+    // the stone base of a feeding platform standing in it (src/sim/feeding.js)
+    for (const b of this.world.builder.buildings.values()) {
+      if (b.type !== 'feedingPlatform' || !b.inWater) continue;
+      for (const c of layoutOf(b).tiles) if (containsTile(e, c.tx, c.ty)) others.push({ x: c.tx, y: c.ty, r: 0.7 });
     }
     // its enclosure was just merged into this one: it keeps walking from where it is
     if (entry.w && entry.wEnc !== e.id && !this.world.builder.enclosures.has(entry.wEnc)) entry.wEnc = e.id;
@@ -131,8 +141,23 @@ export class GameScene extends Phaser.Scene {
       const i = a?.isPlaying && a.currentAnim?.key.includes('-walk-') ? a.currentFrame.index - 1 : -1;
       entry.w.speed = fx.walkSpeed * (fx.walkPulse[i] ?? 1);
     }
+    // too close to the walls (an old save, a smaller enclosure, back from its shelter): it walks back in
+    const ww = entry.w;
+    if (!ww.goal && !entry.actionQueue?.length && !inBounds(bounds, ww.x, ww.y)) {
+      ww.goal = bounds.inside
+        ? findFreeSpot(bounds, others, r, Math.random)
+        : { x: Math.max(bounds.minX, Math.min(bounds.maxX, ww.x)), y: Math.max(bounds.minY, Math.min(bounds.maxY, ww.y)) };
+      ww.rest = 0;
+    }
     // curious: visitors in a tunnel under its basin draw it over the glass now and then (src/sim/tunnel.js)
     entry.w.lure = this.tunnelLure(e);
+    // called to the basket of a feeding show (src/render/feedingshow.js): straight to it, no resting on the way
+    const show = this.feedShows?.get(m.id);
+    if (show?.pose.krakenGoal) {
+      const { x: bx, y: by } = show.basket;
+      entry.w.goal = { x: Math.max(bounds.minX, Math.min(bounds.maxX, bx)), y: Math.max(bounds.minY, Math.min(bounds.maxY, by)) };
+      entry.w.rest = 0;
+    }
     const goal = entry.w.goal;
     stepWander(entry.w, others, bounds, dt, Math.random);
     // a new stroll: now and then a run (monsters with a run animation)
@@ -186,7 +211,15 @@ export class GameScene extends Phaser.Scene {
     if (entry.actionIn > 0) return null;
     const step = (kind, total) => ({ kind, total, left: total });
     let queue;
-    if (fx.sleep && entry.lastAction !== 'sleep' && Math.random() < fx.sleep.chance) {
+    const fireDir = fx.fireBreath && m && entry.w && entry.lastAction !== 'firebreath' && Math.random() < fx.fireBreath.chance
+      ? fireBreathDir(this.world.builder.enclosures.get(m.enclosureId), entry.w.x, entry.w.y, entry.dir ?? 0) : null;
+    if (fireDir != null) {
+      // a breath of fire, toward where the flames stay inside its enclosure
+      entry.dir = fireDir;
+      queue = [step('firebreath', fx.fireBreath.seconds)];
+      entry.lastAction = 'firebreath';
+      this.sounds.play('flame', { x: entry.w.x, y: entry.w.y });
+    } else if (fx.sleep && entry.lastAction !== 'sleep' && Math.random() < fx.sleep.chance) {
       const [a, b] = fx.sleep.loops;
       const loops = a + Math.floor(Math.random() * (b - a + 1));
       const wake = this.animDuration(anim, 'wakeup');
@@ -255,6 +288,13 @@ export class GameScene extends Phaser.Scene {
     const dtReal = Math.max(0, Math.min(0.1, (time - (this.lastSyncTime ?? time)) / 1000));
     this.lastSyncTime = time;
     const alive = new Set();
+    // the krakens called to the basket of a feeding show (src/render/feedingshow.js): monster id -> { b, basket, pose, t }
+    this.feedShows = new Map();
+    for (const b of world.builder.buildings.values()) {
+      if (b.type !== 'feedingPlatform') continue;
+      const k = showKraken(world.builder, world.monsters, b);
+      if (k && !this.feedShows.has(k.monster.id)) this.feedShows.set(k.monster.id, { b, basket: layoutOf(b).basket, pose: k.pose, t: k.t });
+    }
 
     for (const m of world.monsters.values()) {
       if (m.state === 'stored') continue;
@@ -271,6 +311,14 @@ export class GameScene extends Phaser.Scene {
       let sheetKind = null;
       if (enc) {
         ({ x, y } = this.wanderInEnclosure(m, entry, enc, dt));
+        // under the basket of a feeding show, it wiggles its tentacles until it catches it (again if a stroll
+        // or a turn cut it short)
+        const show = this.feedShows.get(m.id);
+        const wiggle = animated && show?.pose.wiggle && this.animDuration(anim, 'wiggle');
+        if (wiggle && entry.actionQueue?.[0]?.kind !== 'wiggle' && FEEDING_PHASES.feedAt - show.t > 0.4) {
+          entry.actionQueue = [{ kind: 'wiggle', total: wiggle, left: wiggle }];
+          entry.actionProgress = 0;
+        }
       } else {
         entry.w = null;
       }
@@ -302,8 +350,10 @@ export class GameScene extends Phaser.Scene {
           kind = 'threat';
           entry.actionQueue = null;
         } else kind = this.pickIdleAction(anim, entry, dt, m) || kind;
+        // the breath of fire is drawn by the 3D view over the idle animation (src/render/firebreath.js)
+        entry.fireBreath = kind === 'firebreath' ? entry.actionProgress ?? 0 : null;
         // standing perfectly still: the idle pose, frozen
-        sheetKind = kind === 'statue' ? 'idle' : kind;
+        sheetKind = kind === 'statue' || kind === 'firebreath' ? 'idle' : kind;
         const key = `${anim}-${sheetKind}-d${entry.dir}`;
         const cur = entry.sprite.anims.currentAnim;
         if (!cur || cur.key !== key) {
@@ -456,12 +506,30 @@ export class GameScene extends Phaser.Scene {
       case 'shelter':
         this.report(b.placeShelter(tile.tx, tile.ty, this.tool.rot ?? 0));
         break;
+      case 'feedingPlatform':
+        // the kraken feeding platform (src/sim/feeding.js), anchored on the clicked tile
+        this.report(b.placeBuilding('feedingPlatform', tile.tx, tile.ty, { rot: this.placeTurns(tile) }));
+        break;
       case 'decoration':
       case 'snack':
       case 'souvenir':
       case 'atm':
+      case 'lectern':
         this.report(b.placeBuilding(this.tool.type, tile.tx, tile.ty, { variant: this.tool.variant, look: this.tool.look, rot: this.placeTurns(tile) }));
         break;
+      case 'assignKeeper': {
+        // the keeper chosen in the Staff menu looks after the clicked enclosure
+        const enclosureId = world.grid.getTile(tile.tx, tile.ty)?.occupant;
+        if (!b.enclosures.has(enclosureId)) {
+          this.ui.error('pickEnclosure');
+          break;
+        }
+        if (this.report(world.assignKeeper(this.tool.keeperId, enclosureId)).ok) {
+          this.ui.setTool({ type: 'select' });
+          this.ui.select({ kind: 'staff' });
+        }
+        break;
+      }
       case 'demolish':
         if (isOnParking(world.parking, tile.tx, tile.ty)) this.report(world.demolishParking());
         else this.report(b.demolish(tile.tx, tile.ty));
@@ -542,13 +610,17 @@ export class GameScene extends Phaser.Scene {
   // ---- orientation of what is placed (src/sim/facing.js): R or the "Tourner" button turns it a quarter turn
 
   // Tools whose thing can be turned.
-  static ROTATABLE = new Set(['snack', 'souvenir', 'decoration', 'decor', 'shelter']);
+  static ROTATABLE = new Set(['snack', 'souvenir', 'decoration', 'decor', 'shelter', 'lectern', 'atm', 'feedingPlatform']);
 
   // The turn it will be placed with on this tile: the one chosen, else as it comes (a stand faces the path,
   // a shelter's mouth +y; a decoration has none: null, as it comes).
   placeTurns(tile) {
     if (this.tool.rot != null) return this.tool.rot;
-    if (this.tool.type === 'snack' || this.tool.type === 'souvenir') return tile ? faceToPath(this.world.grid, tile.tx, tile.ty, tile.tx, tile.ty) : 0;
+    // the feeding platform: the way that fits the basin and the path there (src/sim/feeding.js)
+    if (this.tool.type === 'feedingPlatform') return (tile && autoPlatformRot(this.world.builder, tile.tx, tile.ty)) ?? 0;
+    // the cash machine or a lectern on a path: its back to the edge it stands at (src/sim/pathfurniture.js)
+    if (tile && PATH_FURNITURE.has(this.tool.type) && this.world.grid.isPath(tile.tx, tile.ty)) return pathFacing(this.world.builder, this.tool.type, tile.tx, tile.ty);
+    if (['snack', 'souvenir', 'lectern'].includes(this.tool.type)) return tile ? faceToPath(this.world.grid, tile.tx, tile.ty, tile.tx, tile.ty) : 0;
     if (this.tool.type === 'shelter') return 0;
     return null;
   }
@@ -642,6 +714,21 @@ export class GameScene extends Phaser.Scene {
       return cells;
     }
     if (!grid.inBounds(tile.tx, tile.ty)) return cells;
+    if (type === 'feedingPlatform') {
+      // its 4 x 2 tiles, green where it can go, else red with the reason (and the tiles at fault around it)
+      const rot = this.placeTurns(tile);
+      const r = checkPlatform(this.world.builder, tile.tx, tile.ty, rot);
+      const mine = platformLayout(tile.tx, tile.ty, rot).tiles;
+      for (const c of mine) if (grid.inBounds(c.tx, c.ty)) diamondAt(c.tx, c.ty, r.ok);
+      for (const c of r.bad ?? []) {
+        if (grid.inBounds(c.tx, c.ty) && !mine.some((t) => t.tx === c.tx && t.ty === c.ty)) diamondAt(c.tx, c.ty, false);
+      }
+      // (the reason shown while it cannot go, the tool's own hint back once it can)
+      if (!r.ok) this.ui.hint(tr(`error.${r.reason}`), true);
+      else if (this.platformHint) this.ui.hint(tr('feeding.hint'));
+      this.platformHint = !r.ok;
+      return cells;
+    }
     if (type === 'demolish') {
       const t = grid.getTile(tile.tx, tile.ty);
       if (t.occupant || t.ground === 'path') diamondAt(tile.tx, tile.ty, false);
@@ -665,6 +752,11 @@ export class GameScene extends Phaser.Scene {
       diamondAt(tile.tx, tile.ty, !!enc && enc.habitat === this.tool.habitat && !this.world.builder.decorAt(tile.tx, tile.ty));
       return cells;
     }
+    if (type === 'assignKeeper') {
+      const t = grid.getTile(tile.tx, tile.ty);
+      if (t) diamondAt(tile.tx, tile.ty, !!t.occupant && this.world.builder.enclosures.has(t.occupant));
+      return cells;
+    }
     if (type === 'placeMonster') {
       const t = grid.getTile(tile.tx, tile.ty);
       const enc = t.occupant && this.world.builder.enclosures.get(t.occupant);
@@ -673,6 +765,14 @@ export class GameScene extends Phaser.Scene {
         && (enc.monsterIds.length === 0 || enc.speciesId === sp)
         && enc.monsterIds.length < capacity(enc, sp);
       diamondAt(tile.tx, tile.ty, ok);
+      return cells;
+    }
+    // the cash machine or a lectern: also on a path (src/sim/pathfurniture.js); a lectern on the grass beside an
+    // enclosure and a path (src/sim/lectern.js)
+    if (PATH_FURNITURE.has(type)) {
+      const b = this.world.builder;
+      const onGrass = grid.isFree(tile.tx, tile.ty) && (type !== 'lectern' || lecternSpotOk(b, tile.tx, tile.ty));
+      diamondAt(tile.tx, tile.ty, onGrass || pathSpotOk(b, type, tile.tx, tile.ty));
       return cells;
     }
     diamondAt(tile.tx, tile.ty, grid.isFree(tile.tx, tile.ty));

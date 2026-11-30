@@ -1,9 +1,11 @@
 // Saving and loading a whole game as plain JSON data (no browser code here: see src/save/ for storage).
+import { BALANCE } from '../config/balance.js';
 import { World } from './world.js';
 import { reserveMonsterIds } from './monsters.js';
 import { reserveVisitorIds } from './visitors.js';
 import { reserveKeeperIds } from './staff.js';
 import { reserveEggIds } from './expeditions.js';
+import { markPlatform, showCalled, leaveShow } from './feeding.js';
 
 // Bump when the format changes in a way old saves cannot be read (and add a migration if possible).
 export const SAVE_VERSION = 1;
@@ -66,21 +68,33 @@ export function deserializeWorld(data) {
 
   // the grid, the builder maps and the entity lists are shared with w.ctx: fill them in place
   if (data.grid.w !== w.grid.w || data.grid.h !== w.grid.h) throw new Error('Wrong map size');
-  data.grid.tiles.forEach(([ground, occupant, bridge, tunnel], i) => Object.assign(w.grid.tiles[i], { ground, occupant, bridge: bridge ?? null, stair: null, tunnel: tunnel ?? null, ramp: null }));
+  data.grid.tiles.forEach(([ground, occupant, bridge, tunnel], i) => Object.assign(w.grid.tiles[i], { ground, occupant, bridge: bridge ?? null, stair: null, tunnel: tunnel ?? null, ramp: null, axis: null, platform: null, door: null }));
   w.grid.version++;
   w.builder.nextId = data.builder.nextId;
   for (const e of data.builder.enclosures) w.builder.enclosures.set(e.id, e);
-  for (const b of data.builder.buildings) w.builder.buildings.set(b.id, b);
+  for (const b of data.builder.buildings) {
+    w.builder.buildings.set(b.id, b);
+    if (b.type !== 'feedingPlatform') continue;
+    markPlatform(w.grid, b); // its tiles and its door (src/sim/feeding.js)
+    // a show under way is not taken up again: the next one in a full cycle
+    if (b.showT !== null && b.showT !== undefined) Object.assign(b, { nextShowIn: BALANCE.feedingShowEverySec, warned: false });
+    b.showT = null;
+  }
   for (const b of data.builder.bridges ?? []) {
     w.builder.bridges.set(b.id, b);
-    for (const s of b.stairs) w.grid.tiles[s.ty * w.grid.w + s.tx].stair = b.id;
+    for (const s of b.stairs) w.grid.setStair(s.tx, s.ty, b.id, s.dx ? 'x' : 'y');
   }
   for (const t of data.builder.tunnels ?? []) { // (older saves have none)
     w.builder.tunnels.set(t.id, t);
-    for (const r of t.ramps) w.grid.tiles[r.ty * w.grid.w + r.tx].ramp = t.id;
+    for (const r of t.ramps) w.grid.setRamp(r.tx, r.ty, t.id, r.dx ? 'x' : 'y');
   }
   for (const m of data.monsters) w.monsters.set(m.id, m);
   w.visitors.push(...data.visitors);
+  // the visitors of a show that is no more (dropped above, or its platform gone) go: none watches for ever
+  for (const v of w.visitors) {
+    const id = v.target?.kind === 'show' ? v.target.id : v.showCall;
+    if (id && !showCalled(w.builder.buildings.get(id))) leaveShow(v);
+  }
   w.keepers.push(...data.keepers);
   w.expeditionBase.active = data.expedition;
   w.parking = data.parking ?? null; // (older saves have none)

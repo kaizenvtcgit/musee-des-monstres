@@ -6,6 +6,7 @@
 import { BALANCE } from '../config/balance.js';
 import { HABITAT_FAMILY } from '../config/species.js';
 import { straightLine } from '../render/pathline.js';
+import { platformFootAt, underPontoon } from './feeding.js';
 
 const same = (a, b) => a.tx === b.tx && a.ty === b.ty;
 const cell = ({ tx, ty }) => ({ tx, ty });
@@ -44,10 +45,13 @@ export function checkTunnel(grid, builder, start, end) {
   bad.push(...tube.filter((c) => !enclosureAt(c)));
   // not where a bridge goes or another tunnel
   bad.push(...tube.filter((c) => grid.getTile(c.tx, c.ty).bridge || grid.getTile(c.tx, c.ty).tunnel));
-  // outside the basin: paths or free grass, not the stairs of a bridge or the ramp of another tunnel
+  // nor under a feeding platform's pontoon or one standing in the basin: their piles and stone go to the bottom
+  bad.push(...tube.filter((c) => underPontoon(builder, c.tx, c.ty)));
+  // outside the basin: paths or free grass, not the stairs of a bridge, the ramp of another tunnel or the foot of
+  // the stairs of a feeding platform
   for (const c of [...line.slice(0, first), ...line.slice(last + 1)]) {
     const t = grid.getTile(c.tx, c.ty);
-    const ok = (grid.isFree(c.tx, c.ty) || (t.ground === 'path' && t.occupant === null)) && !t.bridge && !t.stair && !t.ramp;
+    const ok = (grid.isFree(c.tx, c.ty) || (t.ground === 'path' && t.occupant === null)) && !t.bridge && !t.stair && !t.ramp && !platformFootAt(builder, c.tx, c.ty);
     if (!ok) bad.push(c);
   }
   if (bad.length) return fail('tunnelBlocked', bad);

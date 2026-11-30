@@ -5,20 +5,26 @@ import { rectsOf, containsTile, tilesOf, fitBox } from './enclosure.js';
 import { turns, faceToPath } from './facing.js';
 import { checkBridge } from './bridge.js';
 import { checkTunnel, tunnelOn } from './tunnel.js';
+import { lecternSpotOk } from './lectern.js';
+import { PATH_FURNITURE, pathSpotOk, pathFacing, pathFurnitureAt } from './pathfurniture.js';
+import { checkPlatform, autoPlatformRot, markPlatform, layoutOf, underPontoon } from './feeding.js';
 
 const BUILDING_DEFS = {
   decoration: { size: 1, price: BALANCE.decorationCost },
   snack: { size: 1, price: BALANCE.snackCost },
   souvenir: { size: 1, price: BALANCE.souvenirCost },
   atm: { size: 1, price: BALANCE.atmCost }, // a cash machine (visitors walking past spend more: visitors.js)
+  lectern: { size: 1, price: BALANCE.lecternCost }, // presents the monster of the enclosure beside it (lectern.js)
   expeditionBase: { size: 3, price: 0 }, // a big military tent (older saved games: 2 x 2, see growBuilding)
   hatchery: { size: 2, price: 0 },
+  // the kraken feeding platform, 4 x 2 on the edge of a basin (its tiles: platformLayout in feeding.js, no `size`)
+  feedingPlatform: { price: BALANCE.feedingShowCost },
 };
 
 const fail = (reason) => ({ ok: false, reason });
 
 // The buildings that can be turned once placed (the stands, the shop, the garden decorations).
-export const ROTATABLE_BUILDINGS = new Set(['snack', 'souvenir', 'decoration']);
+export const ROTATABLE_BUILDINGS = new Set(['snack', 'souvenir', 'decoration', 'lectern', 'atm']);
 
 // Tiles per side of a shelter (shelters of older saved games, without a size, are 2 x 2).
 export const shelterSize = (s) => (s && s.size) || 2;
@@ -54,6 +60,38 @@ export class Builder {
     this.tunnels = new Map();
     // Set by World: called with a tunnel just taken down (who was in it comes up).
     this.onTunnelRemoved = () => {};
+    // Set by World: called with a feeding platform just demolished (who stood on it gets off).
+    this.onPlatformRemoved = () => {};
+  }
+
+  // A kraken feeding platform anchored on (tx, ty) (src/sim/feeding.js); without `rot`, the way that fits.
+  #placePlatform(tx, ty, opts) {
+    const rot = opts.rot != null ? turns(opts.rot) : autoPlatformRot(this, tx, ty) ?? 0;
+    const c = checkPlatform(this, tx, ty, rot);
+    if (!c.ok) return fail(c.reason);
+    const price = opts.free ? 0 : BUILDING_DEFS.feedingPlatform.price;
+    if (!this.wallet.spend(price)) return fail('noMoney');
+    const id = `feedingPlatform${this.nextId++}`;
+    const { x0, y0, x1, y1 } = c.layout.rect;
+    const b = {
+      id, type: 'feedingPlatform', x0, y0, x1, y1, price, fixed: false, rot,
+      nextShowIn: BALANCE.feedingShowEverySec, showT: null, lastSpectators: 0, status: 'ok',
+    };
+    // in the basin: its tiles stay the basin's, the platform stands over them
+    if (c.inWater) b.inWater = true;
+    else this.#fillRect(x0, y0, x1, y1, id);
+    this.buildings.set(id, b);
+    markPlatform(this.grid, b);
+    return { ok: true, id };
+  }
+
+  // Takes a feeding platform down (paid back like a building).
+  #removePlatform(b) {
+    this.buildings.delete(b.id);
+    if (!b.inWater) this.#fillRect(b.x0, b.y0, b.x1, b.y1, null);
+    markPlatform(this.grid, b, null);
+    this.wallet.earn(b.price * BALANCE.demolishRefund);
+    this.onPlatformRemoved(b);
   }
 
   // A tunnel along the straight line from `start` to `end` (see checkTunnel): its glass tube under the basin,
@@ -65,7 +103,7 @@ export class Builder {
     for (const c of r.paths) this.grid.setGround(c.tx, c.ty, 'path');
     const id = `tun${this.nextId++}`;
     for (const c of r.tube) this.grid.setTunnel(c.tx, c.ty, id);
-    for (const c of r.ramps) this.grid.setRamp(c.tx, c.ty, id);
+    for (const c of r.ramps) this.grid.setRamp(c.tx, c.ty, id, c.dx ? 'x' : 'y');
     this.tunnels.set(id, { id, tube: r.tube, ramps: r.ramps, price: r.tube.length * BALANCE.tunnelCostPerTile });
     return { ok: true, id };
   }
@@ -80,6 +118,21 @@ export class Builder {
     this.tunnels.delete(id);
     this.onTunnelRemoved(t);
     return t.tube.length;
+  }
+
+  // Whether this tile is the foot of a bridge's stairs or of a tunnel's ramp (the tile beyond it, away from the
+  // deck or the tube): the way on and off, kept open (its path cannot be demolished, nothing is built there).
+  isStairFoot(tx, ty) {
+    const foot = (s) => s.tx - s.dx === tx && s.ty - s.dy === ty;
+    for (const b of this.bridges.values()) if (b.stairs.some(foot)) return true;
+    for (const t of this.tunnels.values()) if (t.ramps.some(foot)) return true;
+    // and the path at the foot of the stairs of a feeding platform
+    for (const b of this.buildings.values()) {
+      if (b.type !== 'feedingPlatform') continue;
+      const f = layoutOf(b).foot;
+      if (f.tx === tx && f.ty === ty) return true;
+    }
+    return false;
   }
 
   // The tunnel whose tube or ramps are on this tile, or null.
@@ -98,7 +151,7 @@ export class Builder {
     for (const c of r.paths) this.grid.setGround(c.tx, c.ty, 'path');
     const id = `brg${this.nextId++}`;
     for (const c of r.deck) this.grid.setBridge(c.tx, c.ty, id);
-    for (const s of r.stairs) this.grid.setStair(s.tx, s.ty, id);
+    for (const s of r.stairs) this.grid.setStair(s.tx, s.ty, id, s.dx ? 'x' : 'y');
     this.bridges.set(id, { id, deck: r.deck, stairs: r.stairs, price: r.deck.length * BALANCE.bridgeCostPerTile });
     return { ok: true, id, cost: r.cost };
   }
@@ -200,7 +253,7 @@ export class Builder {
     if (!e) return fail('notInEnclosure');
     if (e.habitat !== def.habitat) return fail('wrongDecorHabitat');
     e.decor ??= [];
-    if (e.decor.some((d) => d.tx === tx && d.ty === ty) || this.shelterAt(tx, ty)) return fail('occupied');
+    if (e.decor.some((d) => d.tx === tx && d.ty === ty) || this.shelterAt(tx, ty) || underPontoon(this, tx, ty)) return fail('occupied');
     if (!def.low && this.grid.isBridge(tx, ty)) return fail('underBridge');
     if (!this.wallet.spend(def.price)) return fail('noMoney');
     const id = `dec${this.nextId++}`;
@@ -224,6 +277,7 @@ export class Builder {
     // every one of its n x n tiles in the enclosure (a merged enclosure is not always a rectangle)
     for (let dx = 0; dx < n; dx++) for (let dy = 0; dy < n; dy++) if (!containsTile(e, tx + dx, ty + dy)) return fail('shelterOutside');
     for (const d of e.decor ?? []) if (d.tx >= tx && d.tx < tx + n && d.ty >= ty && d.ty < ty + n) return fail('occupied');
+    for (let dx = 0; dx < n; dx++) for (let dy = 0; dy < n; dy++) if (underPontoon(this, tx + dx, ty + dy)) return fail('occupied');
     for (let dx = 0; dx < n; dx++) for (let dy = 0; dy < n; dy++) if (this.grid.isBridge(tx + dx, ty + dy)) return fail('underBridge');
     if (!this.wallet.spend(BALANCE.shelterCost)) return fail('noMoney');
     e.shelter = { id: `she${this.nextId++}`, family: HABITAT_FAMILY[e.habitat], tx, ty, size: n, rot: turns(rot ?? 0), price: BALANCE.shelterCost, occupant: null };
@@ -252,10 +306,23 @@ export class Builder {
   // opts.look: which one it is, picked in the menus (a garden decoration: 'parkBench', 'trashCan'...;
   // a snack: 'waffles' or 'grill'); without it (older games), the look is picked from its id.
   placeBuilding(type, tx, ty, opts = {}) {
+    if (type === 'feedingPlatform') return this.#placePlatform(tx, ty, opts);
     const def = BUILDING_DEFS[type];
     const x1 = tx + def.size - 1, y1 = ty + def.size - 1;
     if (!this.grid.inBounds(tx, ty) || !this.grid.inBounds(x1, y1)) return fail('outOfBounds');
+    // the cash machine or a lectern on a path: at the edge of the tile, which stays a path (src/sim/pathfurniture.js)
+    if (PATH_FURNITURE.has(type) && this.grid.isPath(tx, ty)) {
+      if (!pathSpotOk(this, type, tx, ty)) return fail(type === 'lectern' && !pathFurnitureAt(this, tx, ty) ? 'lecternPlace' : 'occupied');
+      if (!this.wallet.spend(opts.free ? 0 : def.price)) return fail('noMoney');
+      const id = `${type}${this.nextId++}`;
+      const rot = opts.rot != null ? turns(opts.rot) : pathFacing(this, type, tx, ty);
+      this.buildings.set(id, { id, type, x0: tx, y0: ty, x1: tx, y1: ty, price: opts.free ? 0 : def.price, fixed: false, onPath: true, rot });
+      this.grid.version++; // drawn
+      return { ok: true, id };
+    }
     if (!this.#rectFree(tx, ty, x1, y1)) return fail('occupied');
+    // a lectern beside an enclosure and a path
+    if (type === 'lectern' && !lecternSpotOk(this, tx, ty)) return fail('lecternPlace');
     const price = opts.free ? 0 : def.price;
     if (!this.wallet.spend(price)) return fail('noMoney');
     const id = `${type}${this.nextId++}`;
@@ -289,11 +356,25 @@ export class Builder {
       this.removeBridge(bridge.id);
       return { ok: true, id: bridge.id };
     }
+    // a feeding platform standing in a basin goes first, before the basin
+    const inBasin = tile.platform && this.buildings.get(tile.platform);
+    if (inBasin?.inWater) {
+      this.#removePlatform(inBasin);
+      return { ok: true, id: inBasin.id };
+    }
     // a tunnel from one of its ramps (its tube: below the decorations and shelters of the basin, which go first)
     const tunnel = this.tunnelAt(tx, ty);
     if (tunnel && tile.ramp) {
       this.removeTunnel(tunnel.id);
       return { ok: true, id: tunnel.id };
+    }
+    // a cash machine or a lectern standing on a path goes first, before the path
+    const onPath = pathFurnitureAt(this, tx, ty);
+    if (onPath) {
+      this.buildings.delete(onPath.id);
+      this.wallet.earn(onPath.price * BALANCE.demolishRefund);
+      this.grid.version++;
+      return { ok: true, id: onPath.id };
     }
     // a decoration goes first, before its enclosure
     const found = this.decorAt(tx, ty);
@@ -322,6 +403,8 @@ export class Builder {
       for (const br of [...this.bridges.values()]) if (br.deck.some((c) => containsTile(e, c.tx, c.ty))) this.removeBridge(br.id);
       // and the tunnels under it
       for (const tu of [...this.tunnels.values()]) if (tu.tube.some((c) => containsTile(e, c.tx, c.ty))) this.removeTunnel(tu.id);
+      // and the feeding platforms standing in it
+      for (const p of [...this.buildings.values()]) if (p.type === 'feedingPlatform' && p.inWater && containsTile(e, p.x0, p.y0)) this.#removePlatform(p);
       this.enclosures.delete(id);
       for (const r of rectsOf(e)) this.#fillRect(r.x0, r.y0, r.x1, r.y1, null);
       const decorPrice = (e.decor ?? []).reduce((s, d) => s + d.price, 0) + (e.shelter?.price ?? 0);
@@ -331,6 +414,10 @@ export class Builder {
     if (id && this.buildings.has(id)) {
       const b = this.buildings.get(id);
       if (b.fixed) return fail('notDemolishable');
+      if (b.type === 'feedingPlatform') {
+        this.#removePlatform(b);
+        return { ok: true, id };
+      }
       this.buildings.delete(id);
       this.#fillRect(b.x0, b.y0, b.x1, b.y1, null);
       this.wallet.earn(b.price * BALANCE.demolishRefund);
@@ -338,6 +425,7 @@ export class Builder {
     }
     if (tile.ground === 'path') {
       if (this.protectedTiles.has(`${tx},${ty}`)) return fail('notDemolishable');
+      if (this.isStairFoot(tx, ty)) return fail('stairFoot');
       this.grid.setGround(tx, ty, 'grass');
       this.wallet.earn(BALANCE.pathCost * BALANCE.demolishRefund);
       return { ok: true };
@@ -362,15 +450,25 @@ export class Builder {
       for (const [x, y] of [[t.tx + 1, t.ty], [t.tx - 1, t.ty], [t.tx, t.ty + 1], [t.tx, t.ty - 1]]) {
         if (own(x, y) || seen.has(`${x},${y}`)) continue;
         seen.add(`${x},${y}`);
-        // (not the ramp of a tunnel: one would stand over its stairwell)
-        if (this.grid.isPath(x, y) && !this.grid.getTile(x, y).ramp) out.push({ tx: x, ty: y });
+        // (not the stairs of a bridge or the ramp of a tunnel: one would stand on the steps)
+        if (this.grid.isPath(x, y) && !this.grid.getTile(x, y).axis) out.push({ tx: x, ty: y });
+        // an enclosure is also watched from the front row of a feeding platform touching it
+        else if (this.enclosures.has(id) && this.#onPlatformFront(x, y)) out.push({ tx: x, ty: y });
       }
       // an enclosure is also watched from the bridges over it
       if (this.enclosures.has(id) && this.grid.isBridge(t.tx, t.ty)) out.push({ tx: t.tx, ty: t.ty });
+      // and from the front row of a feeding platform standing in it
+      if (this.enclosures.has(id) && this.#onPlatformFront(t.tx, t.ty)) out.push({ tx: t.tx, ty: t.ty });
       // and from the tunnels under it
       if (this.enclosures.has(id) && this.grid.isTunnel(t.tx, t.ty)) out.push({ tx: t.tx, ty: t.ty });
     }
     return out.sort((a, b) => a.tx - b.tx || a.ty - b.ty);
+  }
+
+  // Whether (x, y) is a tile of the front row of a feeding platform (the one against the water).
+  #onPlatformFront(x, y) {
+    const b = this.buildings.get(this.grid.getTile(x, y)?.platform);
+    return !!b && layoutOf(b).front.some((c) => c.tx === x && c.ty === y);
   }
 
   touchesPath(id) {
@@ -412,7 +510,7 @@ export class Builder {
 
   #rectFree(x0, y0, x1, y1) {
     for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) if (!this.grid.isFree(x, y) || this.isBlocked(x, y)) return false;
+      for (let x = x0; x <= x1; x++) if (!this.grid.isFree(x, y) || this.isBlocked(x, y) || this.isStairFoot(x, y)) return false;
     }
     return true;
   }

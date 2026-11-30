@@ -114,6 +114,9 @@ button small { display: block; font-size: 11px; color: var(--muted); }
 
 #panel { position: absolute; top: 70px; right: 10px; width: 270px; padding: 12px 14px; display: none; }
 #panel.open { display: block; }
+#panel { max-height: calc(100vh - 180px); overflow-y: auto; }
+#panel .staff-member { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); }
+#panel .staff-member button { font-size: 12px; }
 #panel h3 { margin: 0 0 8px; font-size: 16px; display: flex; align-items: center; gap: 8px; font-weight: 600; }
 #panel img.portrait { width: 48px; height: 48px; object-fit: contain; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6)); }
 #panel .close { position: absolute; top: 8px; right: 8px; padding: 0 7px; background: transparent; border-color: transparent; color: var(--muted); }

@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { BALANCE } from '../../src/config/balance.js';
+import { createInitialWorld } from '../../src/sim/world.js';
 import { Grid } from '../../src/sim/grid.js';
 import { Wallet } from '../../src/sim/wallet.js';
 import { Builder } from '../../src/sim/build.js';
@@ -40,6 +42,32 @@ describe('staff', () => {
     const { ctx } = setup();
     ctx.wallet.charge(10000);
     expect(hireKeeper(ctx.keepers, ctx.wallet, { tx: 0, ty: 0 })).toEqual({ ok: false, reason: 'noMoney' });
+  });
+
+  it('an assigned keeper walks to the enclosure and pays to feed its hungry monster', () => {
+    const { ctx, m, enclosure } = setup();
+    hireKeeper(ctx.keepers, ctx.wallet, { tx: 0, ty: 0 });
+    const [keeper] = ctx.keepers;
+    const moneyBefore = ctx.wallet.money;
+    keeper.enclosureId = enclosure.id;
+    m.hunger = BALANCE.keeperFeedThreshold;
+    updateKeeper(keeper, ctx, 0.1);
+    expect(keeper.careStatus).toBe('travel');
+    expect(m.hunger).toBe(BALANCE.keeperFeedThreshold);
+    for (let i = 0; i < 300; i++) updateKeeper(keeper, ctx, 0.1); // 30 s: about 9 tiles at walking speed
+    expect(keeper.careStatus).toBe('watch');
+    expect(m.hunger).toBe(0);
+    expect(ctx.wallet.money).toBe(moneyBefore - BALANCE.feedCost);
+  });
+
+  it('a world assignment is cleared after the assigned enclosure is demolished', () => {
+    const world = createInitialWorld();
+    const [enclosure] = world.builder.enclosures.values();
+    const { id } = world.hireKeeper();
+    expect(world.assignKeeper(id, enclosure.id).ok).toBe(true);
+    expect(world.builder.demolish(enclosure.x0, enclosure.y0).ok).toBe(true);
+    world.tick(0.1);
+    expect(world.keepers[0].enclosureId).toBeNull();
   });
 
   it('escapeMonster puts the monster on a free tile outside its enclosure', () => {

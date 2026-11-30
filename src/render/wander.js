@@ -20,6 +20,46 @@ function clearance(p, r, others) {
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+// The walls of an enclosure stand on the edges of its tiles (a tile covers its centre +-0.5); their inner side
+// (half the wall, and the posts) is this far inside (tiles).
+export const WALL_INSET = 0.12;
+
+// Where the centre of a monster may stand in an enclosure made of `rects` ({ x0, y0, x1, y1 } in tiles) so that
+// nothing of it passes through the walls, whichever way it turns: `reach`, how far it reaches around its centre
+// (tiles). A box { minX, maxX, minY, maxY } (shrunk to its middle line when the enclosure is too narrow for it),
+// and for an enclosure that is not one rectangle an `inside(x, y)` test: all around the monster is in the enclosure.
+export function enclosureBounds(rects, reach) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const r of rects) {
+    x0 = Math.min(x0, r.x0); y0 = Math.min(y0, r.y0);
+    x1 = Math.max(x1, r.x1); y1 = Math.max(y1, r.y1);
+  }
+  const m = reach + WALL_INSET - 0.5;
+  const b = { minX: x0 + m, maxX: x1 - m, minY: y0 + m, maxY: y1 - m };
+  if (b.minX > b.maxX) b.minX = b.maxX = (x0 + x1) / 2;
+  if (b.minY > b.maxY) b.minY = b.maxY = (y0 + y1) / 2;
+  if (rects.length > 1) {
+    const w = 0.5 - WALL_INSET;
+    const inRects = (x, y) => rects.some((r) => x >= r.x0 - w && x <= r.x1 + w && y >= r.y0 - w && y <= r.y1 + w);
+    b.inside = (x, y) => {
+      if (!inRects(x, y)) return false;
+      for (let i = 0; i < 16; i++) {
+        const a = (i * Math.PI) / 8;
+        if (!inRects(x + Math.cos(a) * reach, y + Math.sin(a) * reach)) return false;
+      }
+      return true;
+    };
+  }
+  return b;
+}
+
+// Is (x, y) where a monster may stand in `bounds` (see enclosureBounds)?
+export function inBounds(bounds, x, y) {
+  const e = 1e-6;
+  if (x < bounds.minX - e || x > bounds.maxX + e || y < bounds.minY - e || y > bounds.maxY + e) return false;
+  return !bounds.inside || bounds.inside(x, y);
+}
+
 // For a bounds with an `inside(x, y)` test (enclosure that is not a rectangle): the straight walk from
 // `from` to p stays inside.
 function reachable(bounds, from, p) {
@@ -54,7 +94,7 @@ export const LURE_CHANCE = 1 / 3;
 function lureSpot(w, bounds, rng) {
   if (!w.lure || rng() >= LURE_CHANCE) return null;
   const p = { x: clamp(w.lure.x, bounds.minX, bounds.maxX), y: clamp(w.lure.y, bounds.minY, bounds.maxY) };
-  return !bounds.inside || bounds.inside(p.x, p.y) ? p : null;
+  return inBounds(bounds, p.x, p.y) ? p : null;
 }
 
 const restTime = (w, rng) => { const p = w.pause ?? PAUSE; return p[0] + rng() * (p[1] - p[0]); };

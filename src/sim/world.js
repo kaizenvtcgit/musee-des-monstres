@@ -11,6 +11,7 @@ import { canBreed, breedingParents, rollBabyRare } from './breeding.js';
 import { computeReputation } from './reputation.js';
 import { checkObjectives, speciesOwned } from './objectives.js';
 import { sendCar, updateParking, placeParking, demolishParking } from './parking.js';
+import { layoutOf, updateFeedingShows, leaveShow } from './feeding.js';
 
 const MAX_VISITORS = 150;
 const MIN_SPAWN_INTERVAL = 0.5;
@@ -65,6 +66,18 @@ export class World {
         p.tile = { tx: r.tx, ty: r.ty };
         p.path = null;
       }
+    };
+    // who stands on a feeding platform taken down is put down at the foot of its stairs; its show's spectators go
+    this.builder.onPlatformRemoved = (b) => {
+      const { tiles, foot } = layoutOf(b);
+      for (const p of [...this.visitors, ...this.keepers]) {
+        const tx = Math.round(p.pos.x), ty = Math.round(p.pos.y);
+        if (!tiles.some((c) => c.tx === tx && c.ty === ty)) continue;
+        p.pos = { x: foot.tx, y: foot.ty };
+        p.tile = { tx: foot.tx, ty: foot.ty };
+        p.path = null;
+      }
+      for (const v of this.visitors) if (v.showCall === b.id || (v.target?.kind === 'show' && v.target.id === b.id)) leaveShow(v);
     };
     this.builder.isBlocked = (x, y) => {
       for (const m of this.monsters.values()) {
@@ -126,6 +139,17 @@ export class World {
 
   hireKeeper() {
     return hireKeeper(this.keepers, this.wallet, this.entrance);
+  }
+
+  assignKeeper(id, enclosureId) {
+    const keeper = this.keepers.find((k) => k.id === id);
+    if (!keeper || (enclosureId !== null && !this.builder.enclosures.has(enclosureId))) {
+      return { ok: false, reason: 'nothing' };
+    }
+    keeper.enclosureId = enclosureId;
+    keeper.careStatus = null;
+    keeper.path = null;
+    return { ok: true };
   }
 
   startExpedition(locationId) {
@@ -246,6 +270,8 @@ export class World {
         this.wallet.earn(this.ticketPrice);
       }
     });
+    // the feeding shows of the platforms (src/sim/feeding.js): before the visitors, who answer their call
+    updateFeedingShows(this.ctx, dt, this.events);
     for (const v of this.visitors) updateVisitor(v, this.ctx, dt);
     for (let i = this.visitors.length - 1; i >= 0; i--) {
       const v = this.visitors[i];

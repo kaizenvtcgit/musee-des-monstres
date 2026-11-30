@@ -3,6 +3,9 @@ import { findPath } from './pathfinding.js';
 import { appeal, decorCount } from './monsters.js';
 import { HABITAT_APPEAL } from '../config/species.js';
 import { walkStraight, doorOf } from './parking.js';
+import { readsLectern } from './lectern.js';
+import { pathFurnitureAt } from './pathfurniture.js';
+import { showCalled, showLeft, goToShow, leaveShow } from './feeding.js';
 
 // tiles / s (2.5 m per tile in the 3D view): a brisk walk, 1.5 m/s, and a run, 3.4 m/s, matching the stride of
 // their walk and run animations (ANIM_FPS.person, src/render/sprites.js), so their feet do not slide
@@ -39,7 +42,8 @@ export function createVisitor(entrance, variant = 0) {
     mood: 'happy', // 'happy' | 'bored' | 'hungry' | 'scared'
     satisfaction: 0.4,
     path: null,
-    target: null, // { kind: 'enclosure'|'snack'|'souvenir'|'exit', id?, tile }
+    target: null, // { kind: 'enclosure'|'snack'|'souvenir'|'show'|'exit', id?, tile }
+    showCall: null, // the feeding platform whose show it was called to (src/sim/feeding.js)
     grass: false, // true when walking over grass because no path exists
     timer: 0,
     age: 0,
@@ -92,6 +96,7 @@ export function updateVisitor(v, ctx, dt) {
     return;
   }
 
+  if (!v.target && v.showCall) answerShowCall(v, ctx);
   if (!v.target) chooseTarget(v, ctx);
   if (!v.path) planPath(v, ctx);
   if (v.path) move(v, ctx, dt);
@@ -100,6 +105,13 @@ export function updateVisitor(v, ctx, dt) {
     if (v.stuck > STUCK_GIVE_UP_SEC) v.state = 'gone';
   }
   updateMood(v);
+}
+
+// Called to a feeding show while busy: now free, it goes, if the show is not over.
+function answerShowCall(v, ctx) {
+  const b = ctx.builder.buildings.get(v.showCall);
+  if (v.state === 'walking' && showCalled(b)) goToShow(v, ctx, b);
+  else leaveShow(v);
 }
 
 function updateMood(v) {
@@ -129,7 +141,12 @@ function pick(list, rng) {
 }
 
 function targetFor(ctx, kind, id) {
-  const tiles = ctx.builder.accessTiles(id);
+  let tiles = ctx.builder.accessTiles(id);
+  // an enclosure with a lectern: often, one of the tiles in front of it, to read it
+  if (kind === 'enclosure') {
+    const front = tiles.filter((t) => readsLectern(ctx.builder, t, id));
+    if (front.length && ctx.rng() < BALANCE.lecternPreference) tiles = front;
+  }
   return tiles.length ? { kind, id, tile: pick(tiles, ctx.rng) } : null;
 }
 
@@ -223,7 +240,7 @@ function canEnter(v, ctx, tile) {
   const t = ctx.grid.getTile(tile.tx, tile.ty);
   if (!t) return false;
   if (tile.tx === v.target.tile.tx && tile.ty === v.target.tile.ty && v.target.kind === 'exit') return t.occupant === null;
-  if (t.bridge || t.tunnel) return true;
+  if (t.bridge || t.tunnel || t.platform) return true;
   if (t.occupant !== null) return false;
   return v.grass || t.ground === 'path';
 }
@@ -232,9 +249,11 @@ function canEnter(v, ctx, tile) {
 export function takeCash(v, ctx) {
   if (v.cash) return;
   const { grid, builder } = ctx;
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+  for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
     const t = grid.inBounds(v.tile.tx + dx, v.tile.ty + dy) && grid.getTile(v.tile.tx + dx, v.tile.ty + dy);
-    if (t && t.occupant && builder.buildings.get(t.occupant)?.type === 'atm') {
+    // (one standing on a path takes no tile: src/sim/pathfurniture.js)
+    const b = t && (t.occupant ? builder.buildings.get(t.occupant) : pathFurnitureAt(builder, v.tile.tx + dx, v.tile.ty + dy));
+    if (b?.type === 'atm') {
       v.cash = true;
       return;
     }
@@ -285,14 +304,28 @@ function arrive(v, ctx) {
     if (total !== null) {
       // from a bridge, right above the monsters: more
       // and from a tunnel under a basin, right under them: even more
-      const view = ctx.grid.isBridge(v.tile.tx, v.tile.ty) ? 1 + BALANCE.bridgeViewBonus : ctx.grid.isTunnel(v.tile.tx, v.tile.ty) ? 1 + BALANCE.tunnelViewBonus : 1;
-      v.satisfaction = Math.min(1, v.satisfaction + (total / 50) * view);
+      // and from a feeding platform, above the basin: a little more
+      const view = ctx.grid.isBridge(v.tile.tx, v.tile.ty) ? 1 + BALANCE.bridgeViewBonus
+        : ctx.grid.isTunnel(v.tile.tx, v.tile.ty) ? 1 + BALANCE.tunnelViewBonus
+        : ctx.grid.getTile(v.tile.tx, v.tile.ty)?.platform ? 1 + BALANCE.feedingDeckViewBonus : 1;
+      // and with a lectern touching its tile, it reads about the monster: a little more, and it stays longer
+      const reads = readsLectern(ctx.builder, v.tile, e.id);
+      v.satisfaction = Math.min(1, v.satisfaction + (total / 50) * view + (reads ? BALANCE.lecternSatisfaction : 0));
       v.state = 'watching';
-      v.timer = WATCH_SEC * (1 + decorCount(e) * BALANCE.decorWatch);
+      v.timer = WATCH_SEC * (1 + decorCount(e) * BALANCE.decorWatch) * (reads ? 1 + BALANCE.lecternWatch : 1);
     } else {
       v.target = null;
     }
     v.visited++;
+    return;
+  }
+  if (target.kind === 'show') {
+    // at a feeding show (src/sim/feeding.js): it watches until its end (and a little more); too late, it forgets
+    const b = ctx.builder.buildings.get(target.id);
+    if (showCalled(b)) {
+      v.state = 'watching';
+      v.timer = showLeft(b) + 1;
+    } else leaveShow(v);
     return;
   }
   if (target.kind === 'snack' && ctx.builder.buildings.has(target.id)) {

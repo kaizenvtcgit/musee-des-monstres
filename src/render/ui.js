@@ -10,6 +10,8 @@ import { PLACES } from '../sim/parking.js';
 import { monsterTextureKey } from './textures.js';
 import { capacity, canBreed } from '../sim/breeding.js';
 import { ROTATABLE_BUILDINGS } from '../sim/build.js';
+import { lecternEnclosure, lecternSpecies } from '../sim/lectern.js';
+import { platformEnclosure, showState, showIssue } from '../sim/feeding.js';
 import { eraseGame } from '../save/storage.js';
 
 const TOOLS = [
@@ -22,13 +24,13 @@ const TOOLS = [
   { type: 'snack', label: 'tool.snack', icon: 'snack', price: () => t('tool.price', { n: BALANCE.snackCost }) },
   { type: 'souvenir', label: 'tool.souvenir', icon: 'souvenir', price: () => t('tool.price', { n: BALANCE.souvenirCost }) },
   { type: 'parking', label: 'tool.parking', icon: 'parking', price: () => t('tool.price', { n: BALANCE.parkingCost }) },
-  { type: 'keeper', label: 'tool.keeper', icon: 'keeper', price: () => t('tool.price', { n: BALANCE.keeperHireCost }), action: true },
+  { type: 'staff', label: 'staff.title', icon: 'keeper' },
   { type: 'demolish', label: 'tool.demolish', icon: null },
 ];
 
 // The Furniture menu: the garden decorations (one look each: src/render3d/park-scene.js GARDEN) and the cash
 // machine; the Snack menu: its two stands.
-const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm'];
+const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm', 'lectern', 'feedingPlatform'];
 const SNACKS = ['waffles', 'grill'];
 
 const NEW_GAME_CONFIRM_MS = 3000;
@@ -98,8 +100,8 @@ class UI {
     this.scene = scene;
     this.view3d?.setScene(scene);
     this.renderToolbar();
-    // habitats grouped by the monster that lives there
-    this.el('habitats').innerHTML = HABITAT_FAMILIES.map((f) => `<div class="group"><h4>${esc(this.familySpecies(f))}</h4>
+    // habitats grouped by the monster that lives there (without its name)
+    this.el('habitats').innerHTML = HABITAT_FAMILIES.map((f) => `<div class="group">
       ${offeredHabitatsOfFamily(f).map((h) => `<button data-habitat="${h}"><img src="${this.img(`tile-${h}`)}" width="40"><small>${esc(t(`habitat.${h}`))}</small></button>`).join('')}</div>`).join('');
     this.renderDecorPicker();
     this.setTool({ type: 'select' });
@@ -149,7 +151,7 @@ class UI {
     const DECOR_TOOLS = ['pickDecor', 'decor', 'shelter'];
     let active = tool.type === 'enclosure' || tool.type === 'pickHabitat' ? 'enclosure' : tool.type;
     if (DECOR_TOOLS.includes(tool.type)) active = 'decoration';
-    if (['pickFurniture', 'decoration', 'atm'].includes(tool.type)) active = 'furniture';
+    if (['pickFurniture', 'decoration', 'atm', 'lectern', 'feedingPlatform'].includes(tool.type)) active = 'furniture';
     if (tool.type === 'pickSnack') active = 'snack';
     // the Furniture and Snack menus (they close once something is chosen, like the decorations)
     const shop = tool.type === 'pickFurniture' || tool.type === 'pickSnack';
@@ -167,8 +169,11 @@ class UI {
     if (tool.type === 'placeMonster') hint = t('hatchery.pickEnclosure', { habitat: this.habitatNames(tool.habitat).toLowerCase() });
     if (tool.type === 'shelter') hint = t('shelter.hint', { name: t(`shelter.${SHELTERS[tool.family]}`), habitat: this.habitatNames(tool.family).toLowerCase() });
     if (tool.type === 'parking') hint = t('parking.hint');
+    if (tool.type === 'assignKeeper') hint = t('staff.pickEnclosure');
     if (tool.type === 'decoration' && tool.look) hint = t('furniture.hint', { name: t(`furniture.${tool.look}`) });
-    if (tool.type === 'atm') hint = t('furniture.hint', { name: t('furniture.atm') });
+    if (tool.type === 'atm') hint = t('atm.hint');
+    if (tool.type === 'lectern') hint = t('lectern.hint');
+    if (tool.type === 'feedingPlatform') hint = t('feeding.hint');
     if (tool.type === 'snack' && tool.look) hint = t('furniture.hint', { name: t(`snack.${tool.look}`) });
     if (tool.type === 'decor') hint = t('decor.hint', { habitat: t(`habitat.${tool.habitat}`).toLowerCase(), name: t(`decor.${tool.decor}`) });
     if (tool.type === 'snack' && tool.variant) hint = t('stand.hint', { name: t(`stand.${tool.variant}`) });
@@ -199,10 +204,10 @@ class UI {
     const btn = e.target.closest('button[data-tool]');
     if (!btn) return;
     const type = btn.dataset.tool;
-    if (type === 'keeper') {
-      const r = this.world.hireKeeper();
-      if (r.ok) this.toast(t('event.keeperHired', { n: BALANCE.keeperSalaryPerMin }), 'good');
-      else this.error(r.reason);
+    if (type === 'staff') {
+      // the Staff menu: the keepers, hired and assigned to an enclosure there
+      this.setTool({ type: 'select' });
+      this.select(this.selection?.kind === 'staff' ? null : { kind: 'staff' });
       return;
     }
     if (type === 'enclosure') this.setTool({ type: 'pickHabitat' });
@@ -221,8 +226,8 @@ class UI {
       const pic = this.view3d?.thingPortrait(k);
       if (!pic) this.shopMissing = true;
       const name = snack ? t(`snack.${k}`) : t(`furniture.${k}`);
-      const price = snack ? BALANCE.snackCost : k === 'atm' ? BALANCE.atmCost : BALANCE.decorationCost;
-      const help = snack ? t('snack.help') : k === 'atm' ? t('atm.effect', { n: Math.round((BALANCE.atmSpendBonus - 1) * 100) }) : t('decor.gardenHelp');
+      const price = snack ? BALANCE.snackCost : k === 'atm' ? BALANCE.atmCost : k === 'lectern' ? BALANCE.lecternCost : k === 'feedingPlatform' ? BALANCE.feedingShowCost : BALANCE.decorationCost;
+      const help = snack ? t('snack.help') : k === 'atm' ? t('atm.effect', { n: Math.round((BALANCE.atmSpendBonus - 1) * 100) }) : k === 'lectern' ? t('lectern.help') : k === 'feedingPlatform' ? t('feeding.help') : t('decor.gardenHelp');
       return `<button data-thing="${k}" title="${esc(help)}"><img src="${pic ?? this.img(snack ? 'snack' : k === 'atm' ? 'atm' : 'decoration')}"><small>${esc(name)}</small><small class="price">${esc(t('tool.price', { n: price }))}</small></button>`;
     };
     const html = `<h4>${esc(t(snack ? 'snack.title' : 'furniture.title'))}</h4><div class="items">${keys.map(item).join('')}</div>`;
@@ -236,6 +241,8 @@ class UI {
     // a snack: one of the stands of src/config/stands.js (its vendor, its fire), picked by its look
     if (SNACKS.includes(k)) this.setTool({ type: 'snack', look: k, variant: standOf({ look: k }).id });
     else if (k === 'atm') this.setTool({ type: 'atm' });
+    else if (k === 'lectern') this.setTool({ type: 'lectern' });
+    else if (k === 'feedingPlatform') this.setTool({ type: 'feedingPlatform' });
     else this.setTool({ type: 'decoration', look: k });
   }
 
@@ -453,6 +460,27 @@ class UI {
         <div class="row"><button data-action="demolishParking">${esc(t('parking.demolish', { n: Math.round(p.price * BALANCE.demolishRefund) }))}</button></div>`;
     }
 
+    if (sel.kind === 'staff') {
+      const rows = w.keepers.map((k) => {
+        const enclosure = w.builder.enclosures.get(k.enclosureId);
+        const status = k.state === 'chasing' ? 'chasing' : enclosure ? k.careStatus || 'travel' : 'patrol';
+        const assignment = enclosure
+          ? t('staff.enclosure', { habitat: t(`habitat.${enclosure.habitat}`), n: enclosure.id.slice(3) })
+          : t('staff.unassigned');
+        return `<div class="staff-member">
+          <strong>${esc(t('staff.keeperName', { n: k.id.slice(3) }))}</strong>
+          <div class="row">${esc(assignment)} · ${esc(t(`staff.status.${status}`))}</div>
+          <button data-action="assignKeeper" data-id="${k.id}">${esc(t(enclosure ? 'staff.change' : 'staff.assign'))}</button>
+          ${enclosure ? `<button data-action="unassignKeeper" data-id="${k.id}">${esc(t('staff.unassign'))}</button>` : ''}
+        </div>`;
+      }).join('');
+      return `${close}<h3><img class="portrait" src="${this.img('keeper')}">${esc(t('staff.title'))}</h3>
+        <div class="row">${esc(t('staff.payroll', { n: fmt(w.keepers.length * BALANCE.keeperSalaryPerMin) }))}</div>
+        <button data-action="hireKeeper">${esc(t('staff.hire', { cost: BALANCE.keeperHireCost }))}</button>
+        <div class="row">${esc(t('staff.costs', { salary: BALANCE.keeperSalaryPerMin, food: BALANCE.feedCost }))}</div>
+        ${rows || `<div class="row">${esc(t('staff.empty'))}</div>`}`;
+    }
+
     if (sel.kind === 'keeper') {
       const k = w.keepers.find((x) => x.id === sel.id);
       if (!k) return null;
@@ -515,6 +543,8 @@ class UI {
       return `${close}<h3><img class="portrait" src="${this.img('atm')}">${esc(t('building.atm'))}</h3>
         <div class="row">${esc(t('atm.effect', { n: Math.round((BALANCE.atmSpendBonus - 1) * 100) }))}</div>`;
     }
+    if (sel.kind === 'building' && sel.type === 'lectern') return this.lecternCard(sel, close);
+    if (sel.kind === 'building' && sel.type === 'feedingPlatform') return this.feedingCard(sel, close);
     if (sel.kind === 'building' && sel.type === 'snack') {
       const b = w.builder.buildings.get(sel.id);
       const stand = b ? standOf(b) : null;
@@ -532,6 +562,59 @@ class UI {
     return null;
   }
 
+  // The card of a kraken feeding platform (src/sim/feeding.js): its basin, the next show, why it may not happen.
+  feedingCard(sel, close) {
+    const w = this.world;
+    const b = w.builder.buildings.get(sel.id);
+    const enc = b ? platformEnclosure(w.builder, b) : null;
+    const rows = [];
+    if (!enc) rows.push(`<div class="row muted">${esc(t('feeding.noBasin'))}</div>`);
+    else if (b) {
+      const s = showState(b);
+      const when = s.phase === 'show' ? t('feeding.running') : s.phase === 'soon' ? t('feeding.inSeconds', { n: Math.ceil(s.left) }) : t('feeding.in', { time: this.feedingDelay(s.left) });
+      rows.push(`<div class="row"><b>${esc(t('feeding.next'))}</b> ${esc(when)}</div>`);
+      // (while waiting, why the next one would not happen is judged now; once announced, what the show met)
+      const issue = s.phase === 'wait' ? showIssue(w.ctx, b) : b.status;
+      if (issue === 'noKraken') rows.push(`<div class="row muted">${esc(t('feeding.noKraken'))}</div>`);
+      else if (issue === 'noMoney') rows.push(`<div class="row muted">${esc(t('feeding.noMoney'))}</div>`);
+      rows.push(`<div class="row">${esc(t('feeding.spectators', { n: b.lastSpectators ?? 0 }))}</div>`);
+    }
+    return `${close}<h3><img class="portrait" src="${this.view3d?.thingPortrait('feedingPlatform') ?? this.img('decoration')}">${esc(t('building.feedingPlatform'))}</h3>${rows.join('')}`;
+  }
+
+  // 80 -> "1 min 20", 45 -> "45 s".
+  feedingDelay(sec) {
+    const s = Math.ceil(sec);
+    return s >= 60 ? `${Math.floor(s / 60)} min ${s % 60}` : `${s} s`;
+  }
+
+  // The card of an information lectern (src/sim/lectern.js): the monster of the enclosure beside it, as in a zoo.
+  lecternCard(sel, close) {
+    const w = this.world;
+    const b = w.builder.buildings.get(sel.id);
+    const species = b ? lecternSpecies(w.builder, w.monsters, b) : null;
+    const rows = (pairs) => pairs.map(([label, value]) => `<div class="row lectern-row"><b>${esc(label)}</b> ${esc(value)}</div>`).join('');
+    if (!species) {
+      const why = b && lecternEnclosure(w.builder, b) ? t('lectern.empty') : t('lectern.noEnclosure');
+      return `${close}<h3><img class="portrait" src="${this.view3d?.thingPortrait('lectern') ?? this.img('decoration')}">${esc(t('building.lectern'))}</h3>
+        <div class="row">${esc(t('lectern.soon'))}</div><div class="row muted">${esc(why)}</div>${this.rotateRow(sel)}`;
+    }
+    const pic = this.view3d?.park?.portrait(species) || this.img('decoration');
+    const f = (k) => t(`lectern.${species}.${k}`);
+    return `${close}<h3><img class="portrait" src="${pic}">${esc(t('species.' + species))}</h3>
+      <div class="row muted">${esc(t('building.lectern'))}</div>
+      ${rows([
+        [t('lectern.habitats'), this.habitatNames(SPECIES[species].habitat)],
+        [t('lectern.size'), f('size')],
+        [t('lectern.weight'), f('weight')],
+        [t('lectern.diet'), f('diet')],
+        [t('lectern.life'), f('life')],
+        [t('lectern.behavior'), f('behavior')],
+      ])}
+      <div class="row lectern-fact"><b>${esc(t('lectern.fact'))}</b> ${esc(f('fact'))}</div>
+      <div class="row muted">${esc(t('lectern.effect', { n: Math.round(BALANCE.lecternWatch * 100) }))}</div>${this.rotateRow(sel)}`;
+  }
+
   // The "Tourner" button of a stand, the shop or a garden decoration (a quarter turn each click).
   rotateRow(sel) {
     if (!ROTATABLE_BUILDINGS.has(sel.type)) return '';
@@ -543,7 +626,21 @@ class UI {
     if (!btn) return;
     const { action, id } = btn.dataset;
     const w = this.world;
-    if (action === 'close') this.selection = null;
+    if (action === 'close') {
+      if (this.tool.type === 'assignKeeper') this.setTool({ type: 'select' });
+      this.selection = null;
+    }
+    if (action === 'hireKeeper') {
+      const r = w.hireKeeper();
+      if (r.ok) this.toast(t('event.keeperHired', { n: BALANCE.keeperSalaryPerMin }), 'good');
+      else this.error(r.reason);
+    }
+    if (action === 'assignKeeper') this.setTool({ type: 'assignKeeper', keeperId: id });
+    if (action === 'unassignKeeper') {
+      this.setTool({ type: 'select' });
+      const r = w.assignKeeper(id, null);
+      if (!r.ok) this.error(r.reason);
+    }
     if (action === 'demolishParking') {
       w.demolishParking();
       this.selection = null;
@@ -625,6 +722,8 @@ class UI {
       const n = t(`species.${speciesId}`);
       return rare ? t('monster.rare', { name: n }) : n;
     };
+    if (e.type === 'feedingSoon') this.toast(t('feeding.soon', { n: BALANCE.feedingShowWarnSec }), 'good');
+    if (e.type === 'feedingCancelled' && e.reason === 'noMoney') this.toast(t('feeding.cancelled'), 'error');
     if (e.type === 'escape') this.toast(t('event.escape', { name: name(e.speciesId) }), 'error');
     if (e.type === 'eggReady') this.toast(t('event.eggReady'), 'good');
     if (e.type === 'hatched') this.toast(t('event.hatched', { name: name(e.speciesId, e.rare) }), 'good');

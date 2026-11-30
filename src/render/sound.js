@@ -9,7 +9,7 @@ const MUTE_KEY = 'musee-des-monstres:muted';
 const MAX_VOICES = 8;
 const MIN_GAP_MS = {
   step: 70, grind: 400, clack: 120, slam: 600, rumble: 1500, pebbles: 250, beat: 90,
-  pad: 60, snowStep: 60, breath: 1200, snore: 1500, roar: 1500, happy: 1200, grunt: 800, furRub: 250,
+  pad: 60, snowStep: 60, breath: 1200, snore: 1500, roar: 1500, flame: 2000, happy: 1200, grunt: 800, furRub: 250,
 };
 
 export class Sounds {
@@ -264,6 +264,33 @@ export class Sounds {
     this.voice(out, t + 0.02, 190, 140, 1.3, 0.25, 1100);
     this.hiss(out, t, 1.2, 0.2, 'lowpass', 180, 0.8, 0.2);
     return 1.5;
+  }
+
+  // the dragon's breath of fire (src/render/firebreath.js): a short growl as it raises its head, then the roaring
+  // whoosh of the jet (a low rumble of the burning air, a hiss, crackles) dying out
+  flame(out, t) {
+    this.voice(out, t, 150, 110, 0.45, 0.35, 700, 0.1);
+    const j = t + 0.5;
+    const s = this.ctx.createBufferSource();
+    s.buffer = this.noise;
+    s.loop = true;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 0.7;
+    f.frequency.setValueAtTime(300, j);
+    f.frequency.exponentialRampToValueAtTime(1400, j + 0.25);
+    f.frequency.exponentialRampToValueAtTime(600, j + 1.7);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, j);
+    g.gain.exponentialRampToValueAtTime(0.6, j + 0.12);
+    g.gain.setValueAtTime(0.5, j + 1.2);
+    g.gain.exponentialRampToValueAtTime(0.0001, j + 1.8);
+    s.connect(f).connect(g).connect(out);
+    s.start(j, Math.random() * 0.5);
+    s.stop(j + 1.85);
+    this.hiss(out, j, 1.7, 0.35, 'lowpass', 160, 0.8, 0.1);
+    this.clicks(out, j + 0.1, 10, 1.5, 0.12);
+    return 2.4;
   }
 
   // fur rubbed / shaken

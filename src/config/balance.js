@@ -8,6 +8,7 @@ export const BALANCE = {
   souvenirCost: 800,
   keeperHireCost: 300,
   keeperSalaryPerMin: 20,
+  keeperFeedThreshold: 40, // an assigned keeper feeds a monster this hungry (or more)
   feedCost: 20,
   demolishRefund: 0.5,
   bridgeCostPerTile: 50, // per tile of deck (5 x a path)
@@ -33,6 +34,23 @@ export const BALANCE = {
   souvenirPrice: 15,
   atmCost: 400, // a cash machine: visitors walking past it then spend more at the stands
   atmSpendBonus: 1.25, // what a visitor who took cash pays at a snack or souvenir shop, times the price
+  // an information lectern beside an enclosure (src/sim/lectern.js): a visitor watching from a tile touching it reads it
+  lecternCost: 150,
+  lecternSatisfaction: 0.05, // + satisfaction for reading it
+  lecternWatch: 0.25, // + 25 % time spent watching the enclosure
+  lecternPreference: 0.5, // chance that a visitor going to the enclosure picks a tile in front of its lectern
+  // the kraken feeding platform on the edge of a basin (src/sim/feeding.js); each meal costs feedCost per kraken
+  feedingShowCost: 2000, // its price
+  feedingShowEverySec: 180, // a show every 3 minutes
+  feedingShowWarnSec: 30, // announced that long before
+  feedingShowSec: 25, // how long a show lasts
+  feedingShowFeedAt: 13, // seconds after its start: the kraken catches the basket
+  feedingShowRadius: 12, // tiles: visitors that near are drawn to it
+  feedingShowAttract: 0.7, // chance that a visitor near it comes to watch
+  feedingShowSatisfaction: 0.3, // + satisfaction for a show watched to the end
+  feedingDeckViewBonus: 0.15, // watching the basin from the platform: that much more satisfaction (like bridgeViewBonus)
+  feedingDeckHeight: 1.035, // metres: its floor (0.87 x 1.19)
+  feedingStairDepth: 0.43, // tiles: the length of its steps (1.07 m / 2.5 m)
   decorationRadius: 3,
   // decorations inside an enclosure (src/config/decor.js), each one up to decorMaxCount:
   decorHappiness: 5, // + happiness points for its monsters

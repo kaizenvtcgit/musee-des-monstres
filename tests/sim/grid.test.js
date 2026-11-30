@@ -18,7 +18,7 @@ describe('Grid', () => {
     expect(g.isFree(1, 1)).toBe(false);
     g.setGround(2, 2, 'path');
     expect(g.isFree(2, 2)).toBe(false);
-    expect(g.getTile(2, 2)).toEqual({ ground: 'path', occupant: null, bridge: null, stair: null, tunnel: null, ramp: null });
+    expect(g.getTile(2, 2)).toEqual({ ground: 'path', occupant: null, bridge: null, stair: null, tunnel: null, ramp: null, axis: null, platform: null, door: null });
   });
 });
 
@@ -72,5 +72,34 @@ describe('canStep', () => {
   });
   it('anywhere else: yes', () => {
     expect(deck().canStep(1, 1, 1, 2)).toBe(true);
+  });
+});
+
+describe('canStep on a feeding platform', () => {
+  // platform plt1 on (3,3) (4,3) (3,4) (4,4), its door (3,3) going down to (3,2); plt2 on (5,3)
+  function deck() {
+    const g = new Grid(10, 10);
+    for (const [x, y] of [[3, 3], [4, 3], [3, 4], [4, 4]]) { g.setOccupant(x, y, 'plt1'); g.setPlatform(x, y, 'plt1'); }
+    g.setDoor(3, 3, { dx: 0, dy: -1 });
+    g.setOccupant(5, 3, 'plt2');
+    g.setPlatform(5, 3, 'plt2');
+    for (let x = 2; x <= 5; x++) g.setGround(x, 2, 'path');
+    return g;
+  }
+  it('is walkable', () => {
+    expect(deck().isWalkable(4, 4)).toBe(true);
+  });
+  it('on and off only between its door and the tile below it', () => {
+    const g = deck();
+    expect(g.canStep(3, 2, 3, 3)).toBe(true);
+    expect(g.canStep(3, 3, 3, 2)).toBe(true);
+    expect(g.canStep(4, 2, 4, 3)).toBe(false);
+    expect(g.canStep(2, 3, 3, 3)).toBe(false); // beside the door, not in front of it
+  });
+  it('free on its own tiles, never onto another platform', () => {
+    const g = deck();
+    expect(g.canStep(3, 3, 4, 3)).toBe(true);
+    expect(g.canStep(4, 3, 4, 4)).toBe(true);
+    expect(g.canStep(4, 3, 5, 3)).toBe(false);
   });
 });

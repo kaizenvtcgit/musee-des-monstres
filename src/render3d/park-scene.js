@@ -15,13 +15,22 @@ import { HABITAT_FAMILY } from '../config/species.js';
 import { BALANCE } from '../config/balance.js';
 import { ENCLOSURE_DECOR, DECOR_SCALE } from '../config/decor.js';
 import { standOf } from '../config/stands.js';
-import { faceToPath, quarterAngle } from '../sim/facing.js';
+import { faceToPath, quarterAngle, turnOffset } from '../sim/facing.js';
 import { drawBubble } from '../render/bubbles.js';
-import { personHeight, pierTiles } from '../sim/bridge.js';
+import { isWeapon } from './weapons.js';
+import { personHeight } from '../sim/bridge.js';
+import { Parking3D } from './parking3d.js';
+import { FireBreath } from './firebreath3d.js';
+import { KrakenWater } from './water-fx.js';
 import { buildTunnels } from './tunnel3d.js';
+import { buildBridges as buildBridgeGroup } from './bridge3d.js';
+import { LECTERN_WIDTH, makeSign, drawSign, signInfo, imageOf } from './lectern3d.js';
+import { lecternSpecies } from '../sim/lectern.js';
 import { personDepth } from '../sim/tunnel.js';
 import { createDiver, stepDiver, diveLimit } from '../render/dive.js';
-import { Parking3D } from './parking3d.js';
+import { buildFeedingPlatform } from './feeding3d.js';
+import { layoutOf, platformHeightAt, showState } from '../sim/feeding.js';
+import { showKraken } from '../render/feedingshow.js';
 import { antiTile, lavaChannels, reliefGeometry, pathFringe, wallShade, groundDetails } from './grounds.js';
 import { RELIEF, terrainMaterial } from './terrain.js';
 import { instanceGroup, chunkedInstances, place, prepareDecor, prepareProps } from './scenery.js';
@@ -35,6 +44,7 @@ export const T = 2.5; // metres per tile
 // glass tubes (src/render3d/tunnel3d.js) to lie in the water
 export const BASIN_BOTTOM = BALANCE.tunnelFloor - 0.2;
 export const RING = 7; // tiles of scenery around the park around the park
+const WATER_LEVEL = -0.12; // m: the surface of the water basins (buildGround, buildDecor, the feeding shows)
 
 // Monsters: height (m), how it stands, which clips to play.
 const MONSTERS = {
@@ -109,7 +119,7 @@ void main() {
 // metres covered by one copy of the texture, tint.
 const GROUNDS = {
   grass: { size: 4, tint: 0xe8f2dc, minRough: 0.85 },
-  path: { size: 2.5, tint: 0xf0ebe2 },
+  path: { size: 2.5, tint: 0xf0ebe2, regular: true }, // paving stones: no turned copy blended in (antiTile)
   lava: { size: 4, tint: 0xffffff, emissive: 'lava-e', rock: 'basalt' }, // lava in channels on volcanic rock
   dark: { size: 3, tint: 0xc4bccc },
   forest: { size: 4, tint: 0xffffff },
@@ -259,6 +269,10 @@ export class ParkScene {
 
   buildLights() {
     this.s3.add(new THREE.HemisphereLight(0xdcecff, 0x5a6a48, 0.9));
+    // the glow of a dragon's breath of fire (see syncMonsters): always there (a light added later would rebuild
+    // every material), dark until it breathes
+    this.breathLight = new THREE.PointLight(0xff7a2a, 0, 9, 1.6);
+    this.s3.add(this.breathLight);
     const sun = (this.sun = new THREE.DirectionalLight(0xfff0dc, 2.6));
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -307,7 +321,7 @@ export class ParkScene {
     } else if (RELIEF[name]) {
       const sec = RELIEF[name].second;
       terrainMaterial(m, name, sec && { map: this.tex(sec, true, `${sec}-second`), normal: this.tex(`${sec}-n`, false, `${sec}-n-second`) }, d.minRough ?? 0.45);
-    } else antiTile(m, d.minRough ?? 0.45);
+    } else antiTile(m, d.minRough ?? 0.45, !d.regular);
     return m;
   }
 
@@ -417,10 +431,9 @@ export class ParkScene {
     for (const [k, tiles] of byKind) {
       if (WATERS[k] !== undefined) {
         // water: a deep basin (BASIN_BOTTOM: the kraken dives in it, src/render/dive.js; a tunnel's glass tube lies at
-        // its bottom, src/render3d/tunnel3d.js), a shiny moving surface, the water right above a tube clearer
+        // its bottom, src/render3d/tunnel3d.js), a shiny moving surface, the same all over (the tubes only glimpsed)
         const isTube = (tx, ty) => grid.inBounds(tx, ty) && !!grid.getTile(tx, ty).tunnel;
         const PIT = BASIN_BOTTOM;
-        const tubes = tiles.filter((c) => isTube(c.tx, c.ty)), open = tiles.filter((c) => !isTube(c.tx, c.ty));
         group.add(new THREE.Mesh(this.quads(tiles, PIT, 4), new THREE.MeshStandardMaterial({ color: 0x24423f, roughness: 1 })));
         const n = this.waterNormals();
         const m = new THREE.MeshPhysicalMaterial({
@@ -429,22 +442,12 @@ export class ParkScene {
         });
         this.flowing(m);
         this.waterMats.push(m);
-        if (open.length) {
-          const surf = new THREE.Mesh(this.quads(open, -0.12, 6), m);
-          surf.receiveShadow = true;
-          group.add(surf);
-        }
-        if (tubes.length) {
-          // seen from inside the tube too (from below)
-          const clear = m.clone();
-          Object.assign(clear, { opacity: 0.5, side: THREE.DoubleSide });
-          this.flowing(clear);
-          this.waterMats.push(clear);
-          group.add(new THREE.Mesh(this.quads(tubes, -0.12, 6), clear));
-        }
+        const surf = new THREE.Mesh(this.quads(tiles, WATER_LEVEL, 6), m);
+        surf.receiveShadow = true;
+        group.add(surf);
         // from down in a tunnel, the underside of the surface: deep blue water, not the sky (only seen from below)
         const under = new THREE.MeshBasicMaterial({ color: 0x2a7d90, transparent: true, opacity: 0.96, side: THREE.BackSide, depthWrite: false });
-        group.add(new THREE.Mesh(this.quads(tiles, -0.14, 6), under));
+        group.add(new THREE.Mesh(this.quads(tiles, WATER_LEVEL - 0.02, 6), under));
         // the basin sides, down to the bottom, where the water meets dry ground (not at the mouth of a tunnel)
         const pos = [], idx = [];
         for (const { tx, ty } of tiles) {
@@ -498,11 +501,22 @@ export class ParkScene {
     const { grid, builder } = this.world;
     const segs = []; // { x, z, alongX, glass }
     const posts = new Map();
+    // the sides between a feeding platform's front row and its basin: open, the platform stands over the edge
+    const open = new Set();
+    for (const b of builder.buildings.values()) {
+      if (b.type !== 'feedingPlatform') continue;
+      const l = layoutOf(b);
+      // (standing in the basin: only where its two flights of stairs go down to the path behind, its public stairs
+      // (back[1]) and its service stairs (back[3]); elsewhere the fence stays, between the path and the water)
+      if (b.inWater) [1, 3].forEach((i) => { const k = l.back[i]; open.add(`${k.tx},${k.ty}>${2 * k.tx - l.front[i].tx},${2 * k.ty - l.front[i].ty}`); });
+      else l.water.forEach((w, i) => open.add(`${w.tx},${w.ty}>${l.front[i].tx},${l.front[i].ty}`));
+    }
     for (const e of builder.enclosures.values()) {
       for (const { tx, ty } of tilesOf(e)) {
         for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
           const ox = tx + dx, oy = ty + dy;
           if (containsTile(e, ox, oy)) continue;
+          if (open.has(`${tx},${ty}>${ox},${oy}`)) continue;
           const out = grid.inBounds(ox, oy) && grid.getTile(ox, oy);
           // stone where a bridge goes over the wall (its stairs end there)
           const glass = !!out && out.ground === 'path' && !out.occupant && !grid.isBridge(tx, ty);
@@ -594,81 +608,35 @@ export class ParkScene {
 
   // ---------------------------------------------------------------- bridges
 
-  // The bridges over the enclosures (src/sim/bridge.js): a plank deck high enough for the tallest monster,
-  // railings along its free sides, stone piers every other tile, a flight of steps down at each end.
+  // The bridges over the enclosures (src/sim/bridge.js): a wooden footbridge high enough for the tallest monster,
+  // on stone piers like the wall posts (src/render3d/bridge3d.js).
   buildBridges() {
     const old = this.bridgeGroup;
     if (old) {
       this.s3.remove(old);
       old.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     }
-    const group = (this.bridgeGroup = new THREE.Group());
-    this.s3.add(group);
-    const { builder } = this.world;
-    if (!builder.bridges.size) return;
-    const D = BALANCE.bridgeDeckHeight, DECK = 0.25, RAIL_H = 1.05, POST = 0.12, STEPS = 12;
-    const planks = this.stripes('#8a5a36', '#7a4e2e');
-    planks.wrapS = planks.wrapT = THREE.RepeatWrapping;
-    planks.repeat.set(1.5, 1);
-    const wood = new THREE.MeshStandardMaterial({ map: planks, roughness: 0.85 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 0.8 });
-    const stoneTex = this.tex('wall', true, 'wall-pier');
-    stoneTex.repeat.set(0.5, 1.6);
-    const stone = new THREE.MeshStandardMaterial({ map: stoneTex, color: 0xe6dccb, roughness: 0.9 });
-    const box = (w, h, d, mat, x, y, z, rot = 0) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      m.position.set(x, y, z);
-      m.rotation.y = rot;
-      m.castShadow = m.receiveShadow = true;
-      group.add(m);
-      return m;
+    const { grid, builder } = this.world;
+    // the stones of the wall posts, repeated for the height of each pier (kept: few different heights)
+    this.pierMaps ??= new Map();
+    const stoneMap = (h) => {
+      const k = Math.round(h * 4) / 4;
+      if (!this.pierMaps.has(k)) {
+        const t = this.tex('wall', true, 'wall-pier').clone();
+        t.repeat.set(0.5, k / 1.5);
+        t.needsUpdate = true;
+        this.pierMaps.set(k, t);
+      }
+      return this.pierMaps.get(k);
     };
-    const decorAt = (tx, ty) => [...builder.enclosures.values()].some((e) => (e.decor ?? []).some((d) => d.tx === tx && d.ty === ty));
-    for (const b of builder.bridges.values()) {
-      const onDeck = (tx, ty) => b.deck.some((c) => c.tx === tx && c.ty === ty);
-      const stairAt = (tx, ty) => b.stairs.some((s) => s.tx === tx && s.ty === ty);
-      // stone piers (not through a decoration; the monsters walk around them)
-      for (const { tx, ty } of pierTiles(b, decorAt)) box(0.55, D - DECK, 0.55, stone, tx * T, (D - DECK) / 2, ty * T);
-      for (const { tx, ty } of b.deck) {
-        const x = tx * T, z = ty * T;
-        box(T, DECK, T, wood, x, D - DECK / 2, z, (tx + ty) % 2 ? 0 : Math.PI / 2);
-        // railings on the sides with no deck or stairs beyond
-        for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
-          if (onDeck(tx + dx, ty + dy) || stairAt(tx + dx, ty + dy)) continue;
-          const ex = x + (dx * T) / 2 * 0.94, ez = z + (dy * T) / 2 * 0.94, rot = dy ? 0 : Math.PI / 2;
-          box(T, 0.08, 0.1, dark, ex, D + RAIL_H, ez, rot);
-          box(T, 0.06, 0.06, dark, ex, D + RAIL_H / 2, ez, rot);
-          for (const s of [-0.5, 0, 0.5]) {
-            const px = dy ? ex + s * T * 0.96 : ex, pz = dy ? ez : ez + s * T * 0.96;
-            box(POST, RAIL_H, POST, dark, px, D + RAIL_H / 2, pz);
-          }
-        }
-      }
-      // the steps, from the ground up to the deck, with a sloping handrail on each side
-      for (const s of b.stairs) {
-        const rot = s.dy ? 0 : Math.PI / 2;
-        for (let i = 0; i < STEPS; i++) {
-          const u = -0.5 + (i + 0.5) / STEPS, h = (D * (i + 1)) / STEPS;
-          const x = (s.tx + s.dx * u) * T, z = (s.ty + s.dy * u) * T;
-          box(T * 0.8, h, T / STEPS, i % 2 ? wood : dark, x, h / 2, z, rot);
-        }
-        const len = Math.hypot(T, D), slope = Math.atan2(D, T);
-        for (const side of [-1, 1]) {
-          const ox = s.dy ? side * T * 0.42 : 0, oz = s.dx ? side * T * 0.42 : 0;
-          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, len), dark);
-          rail.position.set(s.tx * T + ox, D / 2 + RAIL_H, s.ty * T + oz);
-          rail.rotation.order = 'YXZ';
-          rail.rotation.y = Math.atan2(s.dx, s.dy);
-          rail.rotation.x = -slope;
-          rail.castShadow = true;
-          group.add(rail);
-          for (const u of [-0.45, 0.45]) {
-            const h = D * (u + 0.5);
-            box(POST, RAIL_H, POST, dark, (s.tx + s.dx * u) * T + ox, h + RAIL_H / 2, (s.ty + s.dy * u) * T + oz);
-          }
-        }
-      }
-    }
+    const stoneNormal = this.tex('wall-n', false, 'wall-n-pier');
+    stoneNormal.repeat.set(0.5, 2.5);
+    const isWater = (tx, ty) => {
+      const e = grid.getTile(tx, ty)?.occupant && builder.enclosures.get(grid.getTile(tx, ty).occupant);
+      return !!e && WATERS[e.habitat] !== undefined;
+    };
+    this.bridgeGroup = buildBridgeGroup(this.world, T, { stoneMap, stoneNormal, isWater, basinBottom: BASIN_BOTTOM });
+    this.s3.add(this.bridgeGroup);
   }
 
   // How high a visitor or keeper walks: on a bridge, up or down its stairs (src/sim/bridge.js, personHeight).
@@ -676,6 +644,13 @@ export class ParkScene {
     this.personH ??= new Map();
     if (this.personH.size > 500) this.personH.clear();
     const prev = this.personH.get(p.id) ?? 0;
+    // on a feeding platform: its deck, up or down its stairs (src/sim/feeding.js)
+    const pt = p.pos && this.world.grid.getTile(Math.round(p.pos.x), Math.round(p.pos.y));
+    if (pt?.platform) {
+      const hp = platformHeightAt(this.world.builder, p.pos.x, p.pos.y);
+      this.personH.set(p.id, hp);
+      return hp;
+    }
     // up on a bridge, or down in a tunnel under a basin (src/sim/tunnel.js)
     const h = prev < -0.01 ? personDepth(this.world.builder.tunnels.values(), p, prev)
       : personHeight(this.world.builder.bridges.values(), p, prev) || personDepth(this.world.builder.tunnels.values(), p, prev);
@@ -701,8 +676,17 @@ export class ParkScene {
     const group = (this.buildGroup = new THREE.Group());
     this.s3.add(group);
     const garden = new Map(); // variant -> { matrices, ids }
+    for (const l of this.lecterns ?? []) l.sign.texture.dispose();
+    const lecterns = (this.lecterns = []); // { b, sign }
+    const feedings = (this.feedings = []); // { b, fp (once its model is loaded) }
     for (const b of this.world.builder.buildings.values()) {
-      const cx = ((b.x0 + b.x1) / 2) * T, cz = ((b.y0 + b.y1) / 2) * T;
+      let cx = ((b.x0 + b.x1) / 2) * T, cz = ((b.y0 + b.y1) / 2) * T;
+      // standing on a path (src/sim/pathfurniture.js): at the edge behind it, the middle of the path left free
+      if (b.onPath) {
+        const back = turnOffset(0, -1, b.rot ?? 0);
+        cx += back.dx * (T / 2 - 0.3);
+        cz += back.dy * (T / 2 - 0.3);
+      }
       if (b.type === 'snack') {
         // the stand the player chose in the Snack menu: the Kraken's waffles or the Dragon's grill (src/config/stands.js)
         const { model, front, fire } = standOf(b);
@@ -713,7 +697,27 @@ export class ParkScene {
       } else if (b.type === 'atm') {
         // the cash machine (src/assets/3d/atm.glb.json, from models/parking/ATM.fbx): 0.67 m wide, its screen
         // toward the path
-        this.placeModel(group, 'atm', cx, cz, 0.67, this.faceToPath(b), b.id);
+        this.placeModel(group, 'atm', cx, cz, 0.67, this.facing(b), b.id);
+      } else if (b.type === 'lectern') {
+        // an information lectern (src/render3d/lectern3d.js), its sloping top toward the path; its sign is drawn
+        // by updateLecterns
+        this.placeModel(group, 'lectern', cx, cz, LECTERN_WIDTH, this.facing(b), b.id);
+        const sign = makeSign();
+        sign.group.position.set(cx, 0, cz);
+        sign.group.rotation.y = this.facing(b);
+        sign.group.userData.buildingId = b.id;
+        group.add(sign.group);
+        lecterns.push({ b, sign });
+      } else if (b.type === 'feedingPlatform') {
+        // the kraken feeding platform on its 4 x 2 tiles, its pontoon over the basin (src/render3d/feeding3d.js);
+        // its winch, chain and basket moved by syncFeeding
+        const f = { b, fp: null };
+        feedings.push(f);
+        this.model('feeding').then((m) => {
+          if (this.buildGroup !== group) return; // rebuilt meanwhile
+          f.fp = buildFeedingPlatform(m.scene, b, layoutOf(b), T, BASIN_BOTTOM);
+          group.add(f.fp.group);
+        }).catch((err) => console.error(err));
       } else if (b.type === 'souvenir') {
         // the same: the edge of its roof about 2.4 m up, its dragon on top about 3.8 m
         this.placeModel(group, 'fabrique-a-monstres', cx, cz, 3.25, this.facing(b), b.id);
@@ -801,7 +805,7 @@ export class ParkScene {
     const byNode = new Map();
     const add = (name, m) => (byNode.get(name) ?? byNode.set(name, []).get(name)).push(m);
     const shelters = [];
-    const WATER_Y = -0.12, BOTTOM = -0.9;
+    const WATER_Y = WATER_LEVEL, BOTTOM = -0.9;
     // in the deep basins, what stands in the water stands on a rock rising from the bottom (BASIN_BOTTOM)
     const rocks = [];
     for (const m of this.rockMeshes ?? []) { m.geometry.dispose(); m.material.dispose(); }
@@ -911,6 +915,18 @@ export class ParkScene {
         }).catch((err) => console.error(err));
       }
     }).catch((err) => console.error(err));
+  }
+
+  // The signs of the information lecterns: redrawn when the monster presented changes, or once its picture is made.
+  updateLecterns() {
+    for (const { b, sign } of this.lecterns ?? []) {
+      const species = lecternSpecies(this.world.builder, this.world.monsters, b);
+      const portrait = species ? imageOf(this.portrait(species, 192, 192)) : null;
+      const key = `${species}:${!!portrait}`;
+      if (sign.key === key) continue;
+      sign.key = key;
+      drawSign(sign, signInfo(species), portrait);
+    }
   }
 
   // The turn (radians) that points a building's front (+z of its model) toward a path next to it.
@@ -1114,6 +1130,10 @@ export class ParkScene {
           return this.loader.parseAsync(bytes.buffer, '');
         })
         .then((g) => {
+          // no weapon in anyone's hand (src/render3d/weapons.js): taken out before the model is measured
+          const weapons = [];
+          g.scene.traverse((o) => { if (isWeapon(o.name)) weapons.push(o); });
+          for (const o of weapons) o.removeFromParent();
           g.scene.traverse((o) => {
             if (o.isMesh) {
               o.castShadow = true;
@@ -1179,7 +1199,7 @@ export class ParkScene {
       e.obj.visible = it.visible !== false;
       e.moving = (e.moving ?? 0) * 0.8 + (speed > 0.15 ? 0.2 : 0);
       if (it.drive?.sprite.anims?.currentAnim) {
-        this.followAnimation(e, it.drive, d > 0.002 ? Math.atan2(dx, dz) : null, dt);
+        this.followAnimation(e, it.drive, d > 0.002 ? Math.atan2(dx, dz) : null, dt, it.swims);
       } else {
         if (d > 0.002) this.turnTo(e, Math.atan2(dx, dz), dt);
         this.play(e, e.moving > 0.5 ? it.walk : it.idle);
@@ -1191,6 +1211,8 @@ export class ParkScene {
     for (const [id, e] of map) {
       if (seen.has(id)) continue;
       if (e.obj) this.s3.remove(e.obj);
+      e.breath?.dispose();
+      e.water?.dispose();
       if (e.bubble) this.s3.remove(e.bubble);
       map.delete(id);
     }
@@ -1244,16 +1266,23 @@ export class ParkScene {
   // A monster plays what its animation in the hidden game scene plays: the clip of the same behaviour, at the same point of
   // it (the clip's time follows that animation's progress, so speed, pauses and the game speed follow).
   // It faces where it walks, or when still its direction in the game (8 directions, d0 toward +y: dir x 45 degrees).
-  followAnimation(e, { sprite, dir }, heading, dt) {
+  // `swims`: in its pool, where it moves with its swimming clip (the kraken's Swim) when it has one.
+  followAnimation(e, { sprite, dir }, heading, dt, swims = false) {
     const anims = sprite.anims;
     const parts = anims.currentAnim.key.split('-');
     const kind = parts[parts.length - 2];
     const species = parts[0].replace(/_[a-z]+$/, ''); // "kraken_water" -> "kraken"
     this.turnTo(e, heading ?? (dir * Math.PI) / 4, dt);
-    const name = (CLIPS[kind] ?? CLIPS.idle).find((c) => e.actions[c]) ?? (e.actions.Idle ? 'Idle' : null);
+    const clips = CLIPS[kind] ?? CLIPS.idle;
+    const name = ((swims && (kind === 'walk' || kind === 'run') ? ['Swim', ...clips] : clips).find((c) => e.actions[c])) ?? (e.actions.Idle ? 'Idle' : null);
     if (!name) return;
     this.play(e, name, 0.25);
     const act = e.actions[name];
+    e.kind2d = kind;
+    if (name === 'Swim') {
+      act.timeScale = this.world.speed ?? 1; // the swimming stroke at its own pace (not the 2D crawl's), in game time
+      return;
+    }
     act.timeScale = 0; // its time is set here
     const p = Math.max(0, Math.min(1, anims.getProgress() || 0));
     const backwards = kind === 'sitdown' || REVERSED[species]?.includes(kind);
@@ -1272,6 +1301,13 @@ export class ParkScene {
     const gdt = dt * (this.world.speed ?? 1);
     this.divers ??= new Map();
     if (this.divers.size > 200) this.divers.clear();
+    // the krakens called to the basket of a feeding show (src/render/feedingshow.js)
+    const shows = new Map();
+    for (const b of this.world.builder.buildings.values()) {
+      if (b.type !== 'feedingPlatform') continue;
+      const k = showKraken(this.world.builder, this.world.monsters, b);
+      if (k && !shows.has(k.monster.id)) shows.set(k.monster.id, k);
+    }
     for (const m of this.world.monsters.values()) {
       if (m.state !== 'enclosed' && m.state !== 'escaped') continue;
       const look = MONSTERS[m.speciesId];
@@ -1290,17 +1326,52 @@ export class ParkScene {
         const tube = [];
         for (const t of this.world.builder.tunnels.values()) for (const c of t.tube) if (containsTile(e, c.tx, c.ty)) tube.push(c);
         const deepest = Math.max(0, y3 - (BASIN_BOTTOM + 0.35)); // its tentacles (level with it) just over the bottom
-        const up = m.state !== 'enclosed' || !!entry?.sv?.stage || !!entry?.atShelter;
+        // (and while it comes up to the basket of a feeding show)
+        const up = m.state !== 'enclosed' || !!entry?.sv?.stage || !!entry?.atShelter || !!shows.get(m.id)?.pose.krakenSurface;
         dive = stepDiver(this.divers.get(m.id), gdt, diveLimit(p.x, p.y, tube, T, deepest), Math.random, { surface: up });
         y3 -= dive;
       }
       items.push({
         id: m.id, kind: 'monster', h: look.height, x: p.x, y: p.y, y3, species: m.speciesId, walk: look.walk, idle: look.idle,
         visible: (entry?.hideK ?? 1) > 0.3, drive: entry?.sprite ? { sprite: entry.sprite, dir: entry.dir ?? 0 } : null,
-        bubble: entry,
+        bubble: entry, swims: !!(inWater && look.sink), dive,
       });
     }
     this.sync(this.monsters, items, (it) => this.spawn(it.species, MONSTERS[it.species].height * (0.9 + Math.random() * 0.2)), dt);
+    // dragons breathing fire (src/render3d/firebreath3d.js), in game time; the glow of the brightest one
+    let glow = 0;
+    for (const it of items) {
+      const e = this.monsters.get(it.id);
+      if (!e?.obj) continue;
+      // a kraken in its pool stirs the water (src/render3d/water-fx.js)
+      if (it.swims || e.water?.busy) {
+        e.water ??= new KrakenWater(this.s3, (e.height ?? 2.4) / 2.4);
+        if (it.swims && e.obj.visible && it.dive < 0.6) e.water.update(e.obj, e.kind2d, gdt);
+        else {
+          e.water.step(gdt);
+          // under water: no waves over it, only its bubbles reaching the surface now and then
+          if (it.swims && e.obj.visible && gdt > 0 && (e.bubbleT = (e.bubbleT ?? 0) - gdt) <= 0) {
+            e.bubbleT = 0.5 + Math.random() * 0.9;
+            const o = e.obj.position;
+            e.water.addRing(o.x + (Math.random() - 0.5) * 1.4, o.z + (Math.random() - 0.5) * 1.4, 0.03, 0.3 + Math.random() * 0.3, 0.5, 1.3);
+          }
+        }
+      }
+      const p = e.obj.visible ? it.bubble?.fireBreath ?? null : null;
+      if (p == null && !e.breath?.busy) continue;
+      e.neck ??= e.obj.getObjectByName('Neck');
+      e.head ??= e.obj.getObjectByName('Head');
+      if (!e.neck || !e.head) continue;
+      e.breath ??= new FireBreath(this.s3, (e.height ?? 2.2) / 2.2);
+      e.breath.pose(e.neck, e.head, p, this.fireTime?.value ?? 0);
+      const g = e.breath.update(e.head, p, gdt);
+      if (g > glow) {
+        glow = g;
+        this.breathLight.position.copy(e.breath.mouth).addScaledVector(e.breath.dir, 1.6);
+      }
+    }
+    this.fireTime ??= { value: 0 };
+    this.breathLight.intensity = 7 * glow * (0.85 + 0.15 * Math.sin(this.fireTime.value * 23));
   }
 
   // A picture of a model for the sheets of the menus (its idle pose, seen from the front, a little from the
@@ -1330,8 +1401,8 @@ export class ParkScene {
     if (this.portraits.has(id)) return this.portraits.get(id);
     this.portraits.set(id, null);
     const stand = { waffles: 'stand-kraken-waffles', grill: 'stand-dragon-grill' }[key];
-    const make = stand || key === 'atm'
-      ? this.model(stand ?? 'atm').then((m) => m.scene.clone(true))
+    const make = stand || key === 'atm' || key === 'lectern' || key === 'feedingPlatform'
+      ? this.model(stand ?? (key === 'feedingPlatform' ? 'feeding' : key)).then((m) => m.scene.clone(true))
       : Promise.all([this.props(), this.decorNodes()]).then(([props, decor]) => {
         const v = GARDEN.find((g) => g.name === key);
         const tpl = v?.decor ? decor.get(v.decor) : props.get(key);
@@ -1444,6 +1515,41 @@ export class ParkScene {
       if (seen.has(id)) continue;
       if (e.obj) this.s3.remove(e.obj);
       this.vendors.delete(id);
+    }
+  }
+
+  // The feeding platforms' shows (src/render3d/feeding3d.js): the winch, chain and basket where the show has them,
+  // and its keeper in front of the winch while it lasts (Idle, facing the cranks). Not clickable.
+  syncFeeding(dt) {
+    this.feedKeepers ??= new Map(); // platform id -> its keeper { obj, mixer, actions, current }
+    const seen = new Set();
+    for (const { b, fp } of this.feedings ?? []) {
+      if (!fp) continue;
+      const s = showState(b);
+      const pose = fp.update(s.phase === 'show' ? s.t : null, Math.max(0.5, fp.exitY - WATER_LEVEL));
+      if (!pose.keeper) continue;
+      seen.add(b.id);
+      let e = this.feedKeepers.get(b.id);
+      if (!e) {
+        e = { loading: true };
+        this.feedKeepers.set(b.id, e);
+        this.spawn(KEEPER_MODEL, 1.8).then((body) => {
+          if (this.feedKeepers.get(b.id) !== e) return;
+          Object.assign(e, body, { loading: false });
+          this.s3.add(e.obj);
+        }).catch(() => { e.failed = true; });
+        continue;
+      }
+      if (e.loading || e.failed) continue;
+      e.obj.position.set(fp.keeper.x, fp.keeper.y, fp.keeper.z);
+      e.obj.rotation.y = fp.keeper.rot;
+      this.play(e, 'Idle');
+      e.mixer.update(dt);
+    }
+    for (const [id, e] of this.feedKeepers) {
+      if (seen.has(id)) continue;
+      if (e.obj) this.s3.remove(e.obj);
+      this.feedKeepers.delete(id);
     }
   }
 
@@ -1591,6 +1697,8 @@ export class ParkScene {
     this.syncMonsters(dt);
     this.syncPeople(dt);
     this.syncVendors(dt);
+    this.syncFeeding(dt);
+    this.updateLecterns();
     this.parking3d.update(dt);
     this.updateEggs(time);
     // living grounds: water ripples and flowing lava (flowing), glowing lava breathing

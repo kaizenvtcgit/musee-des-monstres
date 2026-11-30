@@ -249,3 +249,78 @@ describe('tunnels in the world', () => {
     expect(old.grid.tiles.every((t) => t.tunnel === null && t.ramp === null)).toBe(true);
   });
 });
+
+describe('the way onto a bridge or into a tunnel stays open', () => {
+  it('the path at the foot of a ramp cannot be demolished, nor anything built there', () => {
+    const { grid, builder } = setup();
+    builder.placeTunnel(...row(6, 3, 10));
+    expect(builder.demolish(3, 6)).toEqual({ ok: false, reason: 'stairFoot' });
+    expect(grid.getTile(3, 6).ground).toBe('path');
+    // the other paths of the line still can
+    builder.placePath(2, 6);
+    expect(builder.demolish(2, 6).ok).toBe(true);
+  });
+
+  it('the same for the foot of a bridge stair', () => {
+    const { grid, builder } = setup();
+    expect(builder.placeBridge([3, 4, 5, 6, 7, 8, 9, 10].map((tx) => ({ tx, ty: 6 }))).ok).toBe(true);
+    // stairs at 4 and 9 (the ends of the deck), their feet at 3 and 10
+    expect(builder.demolish(10, 6)).toEqual({ ok: false, reason: 'stairFoot' });
+    expect(grid.getTile(10, 6).ground).toBe('path');
+  });
+
+  it('once the tunnel is gone, its paths can be demolished', () => {
+    const { builder } = setup();
+    const r = builder.placeTunnel(...row(6, 3, 10));
+    builder.removeTunnel(r.id);
+    expect(builder.demolish(3, 6).ok).toBe(true);
+  });
+
+  it('nothing is built on the foot of a stair (an older game where it was left as grass)', () => {
+    const { grid, builder } = setup();
+    builder.placeTunnel(...row(6, 3, 10));
+    grid.setGround(10, 6, 'grass');
+    expect(builder.placeBuilding('snack', 10, 6).reason).toBe('occupied');
+    expect(builder.placeEnclosure(10, 6, 12, 8, 'dark').reason).toBe('occupied');
+  });
+});
+
+describe('stairs and ramps have railings on their sides', () => {
+  it('a ramp is walked onto only from its foot (or from its tube), never from the side', () => {
+    const { grid, builder } = setup();
+    builder.placeTunnel(...row(6, 3, 10));
+    for (const y of [5, 7]) builder.placePath(4, y); // a path along the basin, crossing the ramp at (4, 6)
+    expect(grid.canStep(3, 6, 4, 6)).toBe(true); // from its foot
+    expect(grid.canStep(4, 6, 5, 6)).toBe(true); // into the tube
+    expect(grid.canStep(4, 5, 4, 6)).toBe(false); // from the side
+    expect(grid.canStep(4, 6, 4, 7)).toBe(false);
+    // the path along the basin is cut there: around, or not at all
+    expect(findPath(grid, { tx: 4, ty: 5 }, { tx: 4, ty: 7 })).toBeNull();
+  });
+
+  it('the same for the stairs of a bridge', () => {
+    const { grid, builder } = setup();
+    expect(builder.placeBridge([3, 4, 5, 6, 7, 8, 9, 10].map((tx) => ({ tx, ty: 6 }))).ok).toBe(true);
+    builder.placePath(4, 5);
+    expect(grid.canStep(3, 6, 4, 6)).toBe(true);
+    expect(grid.canStep(4, 5, 4, 6)).toBe(false);
+    // and nobody stops on the steps to watch the basin
+    expect(builder.accessTiles([...builder.enclosures.keys()][0])).not.toEqual(expect.arrayContaining([{ tx: 4, ty: 6 }]));
+  });
+
+  it('back to a plain path once the tunnel is gone, and kept by a save', () => {
+    const { grid, builder } = setup();
+    const r = builder.placeTunnel(...row(6, 3, 10));
+    builder.placePath(4, 5);
+    builder.removeTunnel(r.id);
+    expect(grid.canStep(4, 5, 4, 6)).toBe(true);
+    const w = createInitialWorld(7);
+    w.wallet.money = 100000;
+    w.builder.placeEnclosure(5, 5, 8, 7, 'water');
+    w.builder.placeTunnel(...row(6, 3, 10));
+    w.builder.placePath(4, 5);
+    const loaded = deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(w))));
+    expect(loaded.grid.canStep(4, 5, 4, 6)).toBe(false);
+    expect(loaded.grid.canStep(3, 6, 4, 6)).toBe(true);
+  });
+});

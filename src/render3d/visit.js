@@ -6,6 +6,7 @@
 import { T, RING } from './park-scene.js';
 import { t } from '../i18n/index.js';
 import { tunnelDepthAt } from '../sim/tunnel.js';
+import { platformHeightAt } from '../sim/feeding.js';
 
 const EYE = 1.65;
 const WALK = 1.7, RUN = 4.2; // m / s
@@ -31,6 +32,7 @@ export class WalkMode {
 
   // Starts walking at (x, z) metres, looking towards `yaw` (0 = towards -z), from the nearest free spot.
   enter({ x, z, yaw }) {
+    this.pos = null; // (a spot judged afresh, not from where the last walk ended: on a platform's deck, say)
     this.pos = this.freeSpot(x, z);
     this.yaw = yaw;
     this.pitch = -0.08;
@@ -90,6 +92,16 @@ export class WalkMode {
     const { grid } = this.world;
     const tx = Math.round(x / T), ty = Math.round(z / T);
     if (tx < -RING + 1 || ty < -RING + 1 || tx > grid.w + RING - 2 || ty > grid.h + RING - 2) return false;
+    // a feeding platform (src/sim/feeding.js): onto it and off it only by its door, from the tile in front of its
+    // stairs (the rule of grid.canStep), each point judged from the tile the walker stands on
+    const from = this.pos && { tx: Math.round(this.pos.x / T), ty: Math.round(this.pos.z / T) };
+    const fromTile = from && grid.inBounds(from.tx, from.ty) && grid.getTile(from.tx, from.ty);
+    const here = grid.inBounds(tx, ty) && grid.getTile(tx, ty);
+    if (fromTile?.platform || here?.platform) {
+      if (!from || !here) return false;
+      if (from.tx === tx && from.ty === ty) return true;
+      return grid.canStep(from.tx, from.ty, tx, ty) && (!!here.platform || !here.occupant);
+    }
     if (!grid.inBounds(tx, ty)) return true; // the lawn around the park
     const tile = grid.getTile(tx, ty);
     // down in a tunnel under a basin (src/sim/tunnel.js): only by its ramps, between their walls, each point
@@ -120,6 +132,12 @@ export class WalkMode {
   depth() {
     if (!this.down || !this.pos) return 0;
     return tunnelDepthAt(this.world.builder.tunnels.values(), this.pos.x / T, this.pos.z / T);
+  }
+
+  // How high the walker stands on a feeding platform (m): its deck, or up its stairs; 0 elsewhere.
+  height() {
+    if (!this.pos) return 0;
+    return platformHeightAt(this.world.builder, this.pos.x / T, this.pos.z / T);
   }
 
   // Going down a tunnel's ramp (from its foot, between its walls), in its tube, or back up on the ground.
@@ -179,7 +197,7 @@ export class WalkMode {
     this.underwater(this.depth() < -1.5);
     const moving = Math.hypot(dx, dz) > 1e-4;
     this.bob = moving ? this.bob + dt * speed * 2.2 : this.bob * 0.9;
-    this.camera.position.set(this.pos.x, EYE + this.depth() + Math.sin(this.bob) * 0.035, this.pos.z);
+    this.camera.position.set(this.pos.x, EYE + this.depth() + this.height() + Math.sin(this.bob) * 0.035, this.pos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
   }
 
