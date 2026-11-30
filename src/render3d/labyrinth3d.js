@@ -7,6 +7,7 @@ import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferG
 import { quarterAngle, turnOffset } from '../sim/facing.js';
 import { MAZE_CENTRE, MAZE_SCALE, MAZE_MAP, MAZE_COLS, MAZE_ROWS, MAZE_POINTS, cellX, cellZ } from '../config/labyrinth.js';
 import { labyrinthAnchor } from '../sim/labyrinth.js';
+import { antiTile } from './grounds.js';
 
 const LIFT = 0.05; // m
 
@@ -61,90 +62,118 @@ const SPRIGS = 3500; // tufts of leaves over the whole hedge
 const GRILLE_GAP = 1.3; // m left open in the hedge for each iron grille of the model
 const H_HALF = 1.075; // half a cell
 
-// The hedge of the labyrinth, one piece, from its plan (src/config/labyrinth.js MAZE_MAP), in the model's frame:
-// a clipped block along each wall of the plan (rounded edges, overlapping at the corners), a gap where the model
-// has its iron grilles, its three ways in left open (the visitors' entrance and exit, the minotaur's gate).
-export function hedgeGeometry(height) {
+const STONE_THICK = 0.6; // m: the stone walls round the minotaur's corridor
+const POST = 0.8; // m across: the pillars on each side of its grilles and of its gate
+const GATE_GAP = 1.6; // m: the minotaur's gate in the north wall
+const STONE_CAP = 0.12; // m: the flat coping stones on top
+
+// Where the walls of the labyrinth go, from its plan (src/config/labyrinth.js MAZE_MAP), in the model's frame:
+// stone all round the minotaur's corridor (its first row: the wall between it and the maze with the iron grilles,
+// its north wall with the minotaur's gate, its two ends), hedge everywhere else. A hedge that comes to a stone wall
+// stops against it. { stones: [{ axis, at, from, to, gaps: [[a, b]] }], hedges: [{ x0, z0, x1, z1 }] (their
+// footprints), rects: the stone walls' footprints }.
+export function mazeWalls() {
   const xb = (i) => (i < MAZE_COLS ? cellX(i) - H_HALF : cellX(MAZE_COLS - 1) + H_HALF); // boundary left of column i
   const zb = (j) => (j === 0 ? cellZ(0) - 1.25 : j < MAZE_ROWS ? cellZ(j) - H_HALF : cellZ(MAZE_ROWS - 1) + H_HALF);
+  const half = STONE_THICK / 2;
+  const left = xb(0) - half, right = xb(MAZE_COLS) + half;
+  const grilles = [];
+  for (let i = 0; i < MAZE_COLS; i++) {
+    if (MAZE_MAP[2].slice(3 * i + 1, 3 * i + 3) === 'GG') grilles.push([cellX(i) - GRILLE_GAP / 2, cellX(i) + GRILLE_GAP / 2]);
+  }
+  const gate = cellX(MAZE_POINTS.minotaurIn.cell[0]);
+  const stones = [
+    { axis: 'x', at: zb(1), from: left, to: right, gaps: grilles }, // between the corridor and the maze
+    { axis: 'x', at: zb(0), from: left, to: right, gaps: [[gate - GATE_GAP / 2, gate + GATE_GAP / 2]] }, // north
+    { axis: 'z', at: xb(0), from: zb(0), to: zb(1), gaps: [] }, // its west end
+    { axis: 'z', at: xb(MAZE_COLS), from: zb(0), to: zb(1), gaps: [] }, // its east end
+  ];
+  const rects = stones.map((w) => (w.axis === 'x'
+    ? { x0: w.from, x1: w.to, z0: w.at - half, z1: w.at + half }
+    : { x0: w.at - half, x1: w.at + half, z0: w.from, z1: w.to }));
   const open = new Set([
     `h,${MAZE_POINTS.visitorsIn.cell[0]},${MAZE_ROWS}`, // south of (0, 7)
     `v,${MAZE_COLS},${MAZE_POINTS.visitorsOut.cell[1]}`, // east of (8, 1)
-    `h,${MAZE_POINTS.minotaurIn.cell[0]},0`, // north of (8, 0)
   ]);
-  const parts = [];
-  const block = (x0, z0, x1, z1) => {
-    const lx = Math.abs(x1 - x0) + HEDGE_THICK, lz = Math.abs(z1 - z0) + HEDGE_THICK;
-    // finely divided (about every 20 cm), so that its surface can bulge (see clip)
-    const seg = Math.min(14, Math.max(4, Math.ceil(Math.max(lx, height, lz) / 0.2)));
-    const g = new RoundedBoxGeometry(lx, height, lz, seg, 0.2);
-    g.translate((x0 + x1) / 2, height / 2, (z0 + z1) / 2);
-    g.deleteAttribute('uv');
-    parts.push(g);
+  const hedges = [];
+  const t = HEDGE_THICK / 2;
+  // a hedge's footprint, cut short where it comes into a stone wall
+  const hedge = (x0, z0, x1, z1) => {
+    let f = { x0: Math.min(x0, x1) - t, x1: Math.max(x0, x1) + t, z0: Math.min(z0, z1) - t, z1: Math.max(z0, z1) + t };
+    const alongX = Math.abs(x1 - x0) > Math.abs(z1 - z0);
+    for (const r of rects) {
+      if (f.x0 >= r.x1 || f.x1 <= r.x0 || f.z0 >= r.z1 || f.z1 <= r.z0) continue;
+      if (alongX) f = (r.x0 + r.x1) / 2 < (f.x0 + f.x1) / 2 ? { ...f, x0: r.x1 } : { ...f, x1: r.x0 };
+      else f = (r.z0 + r.z1) / 2 < (f.z0 + f.z1) / 2 ? { ...f, z0: r.z1 } : { ...f, z1: r.z0 };
+    }
+    if (f.x1 - f.x0 > 0.05 && f.z1 - f.z0 > 0.05) hedges.push(f);
   };
-  for (let j = 0; j <= MAZE_ROWS; j++) {
+  for (let j = 2; j <= MAZE_ROWS; j++) {
     const line = MAZE_MAP[2 * j];
     for (let i = 0; i < MAZE_COLS; i++) {
       const c = line.slice(3 * i + 1, 3 * i + 3);
-      if (c === '  ' || open.has(`h,${i},${j}`)) continue;
-      const z = zb(j), x0 = xb(i), x1 = xb(i + 1);
-      if (j === 1) continue; // (between the minotaur's corridor and the maze: stone, see stoneGeometry)
-      if (c === 'GG') {
-        const mid = (x0 + x1) / 2;
-        block(x0, z, mid - GRILLE_GAP / 2 - HEDGE_THICK / 2, z);
-        block(mid + GRILLE_GAP / 2 + HEDGE_THICK / 2, z, x1, z);
-      } else block(x0, z, x1, z);
+      if (c !== '  ' && !open.has(`h,${i},${j}`)) hedge(xb(i), zb(j), xb(i + 1), zb(j));
     }
   }
-  for (let j = 0; j < MAZE_ROWS; j++) {
+  for (let j = 1; j < MAZE_ROWS; j++) {
     const line = MAZE_MAP[2 * j + 1];
     for (let i = 0; i <= MAZE_COLS; i++) {
-      if (line[3 * i] !== '|' || open.has(`v,${i},${j}`)) continue;
-      block(xb(i), zb(j), xb(i), zb(j + 1));
+      if (line[3 * i] === '|' && !open.has(`v,${i},${j}`)) hedge(xb(i), zb(j), xb(i), zb(j + 1));
     }
   }
-  const merged = mergeGeometries(parts);
-  for (const p of parts) p.dispose();
-  return clip(merged);
+  return { stones, hedges, rects };
 }
 
-const STONE_THICK = 0.6; // m: the wall between the minotaur's corridor and the maze
-const POST = 0.8; // m across: the pillars on each side of its grilles
+// How far a point (x, z) is from the nearest stone wall's footprint (m; 0 inside one).
+const stoneDistance = (rects, x, z) => Math.min(...rects.map((r) => Math.hypot(
+  Math.max(r.x0 - x, 0, x - r.x1), Math.max(r.z0 - z, 0, z - r.z1))));
 
-// The stone wall between the minotaur's corridor and the maze (the plan's line under its first row), sturdier than
-// a hedge: a wall as high as the hedges, its grilles in openings framed by square pillars a little higher, each
-// wall and pillar with a flat coping stone on top. In the model's frame.
-export function stoneGeometry(height) {
-  const z = cellZ(1) - H_HALF;
-  const x0 = cellX(0) - H_HALF - HEDGE_THICK / 2, x1 = cellX(MAZE_COLS - 1) + H_HALF + HEDGE_THICK / 2;
-  const line = MAZE_MAP[2];
-  const gaps = []; // [from, to] along x, for each grille
-  for (let i = 0; i < MAZE_COLS; i++) {
-    if (line.slice(3 * i + 1, 3 * i + 3) !== 'GG') continue;
-    const mid = cellX(i);
-    gaps.push([mid - GRILLE_GAP / 2, mid + GRILLE_GAP / 2]);
-  }
+// The hedge, one piece: a clipped block on each hedge footprint of mazeWalls (rounded edges, overlapping at the
+// corners), its surface bulging (see clip) but never into the stone walls.
+export function hedgeGeometry(height, walls = mazeWalls()) {
+  const parts = walls.hedges.map((f) => {
+    const lx = f.x1 - f.x0, lz = f.z1 - f.z0;
+    // finely divided (about every 20 cm), so that its surface can bulge
+    const seg = Math.min(14, Math.max(4, Math.ceil(Math.max(lx, height, lz) / 0.2)));
+    const g = new RoundedBoxGeometry(lx, height, lz, seg, 0.2);
+    g.translate((f.x0 + f.x1) / 2, height / 2, (f.z0 + f.z1) / 2);
+    g.deleteAttribute('uv');
+    return g;
+  });
+  const merged = mergeGeometries(parts);
+  for (const p of parts) p.dispose();
+  return clip(merged, (p) => THREE.MathUtils.smoothstep(stoneDistance(walls.rects, p.x, p.z), 0.05, 0.45));
+}
+
+// The stone walls of mazeWalls, sturdier than a hedge: as high as the hedges, their openings (the grilles, the
+// minotaur's gate) framed by square pillars a little higher, each wall and pillar with a flat coping stone on top.
+export function stoneGeometry(height, walls = mazeWalls()) {
   const parts = [];
-  const box = (ax, bx, h, d, y0 = 0) => {
-    const g = new THREE.BoxGeometry(bx - ax, h, d);
-    g.translate((ax + bx) / 2, y0 + h / 2, z);
+  // a box from a to b along the wall, w across it, h high from y0
+  const box = (w, a, b, across, h, y0 = 0) => {
+    const g = w.axis === 'x' ? new THREE.BoxGeometry(b - a, h, across) : new THREE.BoxGeometry(across, h, b - a);
+    if (w.axis === 'x') g.translate((a + b) / 2, y0 + h / 2, w.at);
+    else g.translate(w.at, y0 + h / 2, (a + b) / 2);
     parts.push(g);
   };
-  const cap = 0.12;
-  // the wall itself, between the pillars
-  let from = x0;
-  for (const [a, b] of gaps) {
-    box(from, a - POST, height - cap, STONE_THICK);
-    box(from - 0.04, a - POST + 0.04, cap, STONE_THICK + 0.1, height - cap);
-    from = b + POST;
-  }
-  box(from, x1, height - cap, STONE_THICK);
-  box(from - 0.04, x1 + 0.04, cap, STONE_THICK + 0.1, height - cap);
-  // the pillars on each side of each grille, a little higher, with their own caps
-  for (const [a, b] of gaps) {
-    for (const [p0, p1] of [[a - POST, a], [b, b + POST]]) {
-      box(p0, p1, height + 0.15, POST);
-      box(p0 - 0.06, p1 + 0.06, cap + 0.02, POST + 0.12, height + 0.15);
+  for (const w of walls.stones) {
+    const runs = [];
+    let from = w.from;
+    for (const [a, b] of w.gaps) {
+      runs.push([from, a - POST]);
+      from = b + POST;
+    }
+    runs.push([from, w.to]);
+    for (const [a, b] of runs) {
+      if (b - a < 0.05) continue;
+      box(w, a, b, STONE_THICK, height - STONE_CAP);
+      box(w, a - 0.04, b + 0.04, STONE_THICK + 0.1, STONE_CAP, height - STONE_CAP);
+    }
+    for (const [a, b] of w.gaps) {
+      for (const [p0, p1] of [[a - POST, a], [b, b + POST]]) {
+        box(w, p0, p1, POST, height + 0.15);
+        box(w, p0 - 0.06, p1 + 0.06, POST + 0.12, STONE_CAP + 0.02, height + 0.15);
+      }
     }
   }
   const g = mergeGeometries(parts.map((p) => p.toNonIndexed()));
@@ -171,7 +200,8 @@ const fbm = (x, y, z) => 0.55 * noise3(x, y, z) + 0.3 * noise3(x * 2.1, y * 2.1,
 
 // A hedge clipped by hand: its blocks welded, then each point pushed in or out along its normal (bulges about a
 // metre wide, smaller lumps), its normals made again so that the light shows them.
-function clip(geo) {
+// `free(p)` (0 .. 1): how freely it may bulge there (0 next to a stone wall, so as never to go into it).
+function clip(geo, free = () => 1) {
   const g = mergeVertices(geo, 1e-3);
   geo.dispose();
   const pos = g.attributes.position, nor = g.attributes.normal;
@@ -181,7 +211,7 @@ function clip(geo) {
     n.fromBufferAttribute(nor, i);
     if (p.y < 0.02) continue; // (its foot on the ground)
     const d = (fbm(p.x * 0.9, p.y * 0.9, p.z * 0.9) - 0.5) * 0.3 + (noise3(p.x * 4, p.y * 4, p.z * 4) - 0.5) * 0.07;
-    p.addScaledVector(n, d);
+    p.addScaledVector(n, d * free(p));
     pos.setXYZ(i, p.x, p.y, p.z);
   }
   g.computeVertexNormals();
@@ -266,17 +296,22 @@ export function dressLabyrinth(root, tex) {
   });
   const top = 1.45 * WALL_RAISE;
   // the hedge, built from the plan (the model's stone walls and pillars left out: their blocks would show)
-  const wall = new THREE.Mesh(hedgeGeometry(top), hedge);
+  const walls = mazeWalls();
+  const wall = new THREE.Mesh(hedgeGeometry(top, walls), hedge);
   wall.name = 'Haie';
   boxUv(wall, new THREE.Matrix4(), HEDGE_TEX_M);
   hedgeShade(wall, new THREE.Matrix4(), top);
   root.add(wall);
-  // the stone wall between the minotaur's corridor and the maze (irregular stones: tex/maze-wall*, ambientCG
-  // Bricks100), sturdier than a hedge
-  const stone = new THREE.Mesh(stoneGeometry(top), new THREE.MeshStandardMaterial({
+  // the stone walls round the minotaur's corridor (irregular stones: tex/maze-wall*, ambientCG Bricks100), sturdier
+  // than a hedge
+  const stoneMat = new THREE.MeshStandardMaterial({
     name: 'Pierre', color: tex ? 0xd8d0c0 : 0x9a8c74, roughness: 1, metalness: 0, aoMapIntensity: 0.9,
     normalScale: new THREE.Vector2(1.4, 1.4), ...look('wall'),
-  }));
+  });
+  // (its stones not repeating: mixed with a turned, larger copy of themselves and shaded in patches, as the grounds
+  // are, src/render3d/grounds.js)
+  if (tex) antiTile(stoneMat, 0, true, STONE_TEX_M * 4);
+  const stone = new THREE.Mesh(stoneGeometry(top, walls), stoneMat);
   stone.name = 'Mur_Minotaure';
   boxUv(stone, new THREE.Matrix4(), STONE_TEX_M);
   root.add(stone);

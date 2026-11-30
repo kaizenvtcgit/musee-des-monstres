@@ -14,13 +14,15 @@ export { reliefGeometry } from './terrain.js';
 // `minRough`: the least roughness kept from the roughness map (a lawn seen from afar must not shine).
 // `blend`: false for a regular pattern (the paving stones of the paths): the turned, larger copy would show as
 // patches of bigger stones laid another way; only the colour shifts then.
-export function antiTile(mat, minRough = 0, blend = true) {
+// `perUv`: on a wall (no ground position), the mixing follows its texture coordinates instead, `perUv` metres each.
+export function antiTile(mat, minRough = 0, blend = true, perUv = 0) {
   const rough = minRough.toFixed(2);
   const mix = blend ? 'gMix(vGroundXZ)' : '0.0';
+  const at = perUv ? `uv * ${perUv.toFixed(3)}` : '(modelMatrix * vec4(position, 1.0)).xz';
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vGroundXZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroundXZ = (modelMatrix * vec4(position, 1.0)).xz;');
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvGroundXZ = ${at};`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec2 vGroundXZ;\n${NOISE}`)
       .replace('#include <map_fragment>', `
@@ -42,7 +44,7 @@ float roughnessFactor = roughness;
   gnB.xy = G_UNROT * gnB.xy;
   vec3 mapN = normalize( mix( gnA, gnB, ${mix} ) );`);
   };
-  mat.customProgramCacheKey = () => `ground-antitile-${rough}-${blend ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `ground-antitile-${rough}-${blend ? 1 : 0}-${perUv}`;
   mat.needsUpdate = true;
   return mat;
 }
