@@ -165,7 +165,9 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
   (`Entree_Visiteurs`, `Sortie_Visiteurs`, `Entree_Minotaure`, `Attente_Minotaure`, `Minotaure_Embuscade`,
   `Public_Embuscade`, `Minotaure_Final`, `Public_Final`) sont repris dans `src/config/labyrinth.js`. Le jeu en fait un
   labyrinthe de haies : une haie de buis taillée de 2,65 m (on ne voit pas par-dessus), construite d'un seul tenant
-  à partir de son plan (`hedgeGeometry`, `src/render3d/labyrinth3d.js`), les murs de pierre du modèle cachés ; ses
+  à partir de son plan (`hedgeGeometry`, `src/render3d/labyrinth3d.js`) puis bosselée comme une taille à la main
+  (`clip`), plus claire par plaques et sur le dessus, hérissée de touffes de feuilles (`hedgeSprigs`,
+  `tex/maze-hedge-sprig.webp`), les murs de pierre du modèle cachés ; ses
   dalles deviennent une allée de gravier ; ses grilles de fer restent, dans une trouée de la haie. La texture de la
   haie (`tex/maze-hedge*`) est dessinée par `python3 scripts/3d/hedge-texture.py` (petites feuilles qui se
   chevauchent, leur relief), le gravier vient d'ambientCG. Refait par

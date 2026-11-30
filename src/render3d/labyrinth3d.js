@@ -3,7 +3,7 @@
 // grilles kept; scaled to its 8 x 7 tiles and turned with it. Its empties (Entree_Visiteurs, Minotaure_Embuscade...) are the points src/config/labyrinth.js uses.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { quarterAngle, turnOffset } from '../sim/facing.js';
 import { MAZE_CENTRE, MAZE_SCALE, MAZE_MAP, MAZE_COLS, MAZE_ROWS, MAZE_POINTS, cellX, cellZ } from '../config/labyrinth.js';
 import { labyrinthAnchor } from '../sim/labyrinth.js';
@@ -44,13 +44,19 @@ function hedgeShade(mesh, toRoot, top) {
   const c = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     p.fromBufferAttribute(pos, i).applyMatrix4(toRoot);
-    const k = 0.45 + 0.55 * THREE.MathUtils.smoothstep(p.y, 0, top);
-    c[3 * i] = c[3 * i + 1] = c[3 * i + 2] = k;
+    // and patches of it a little lighter or darker, its top lighter (new growth in the sun)
+    const patch = 0.82 + 0.36 * fbm(p.x * 0.45 + 7, p.y * 0.45, p.z * 0.45);
+    const k = (0.42 + 0.58 * THREE.MathUtils.smoothstep(p.y, 0, top)) * patch;
+    const sun = mesh.geometry.attributes.normal.getY(i) > 0.7 ? 1.12 : 1;
+    c[3 * i] = k * sun;
+    c[3 * i + 1] = k * sun * 1.02;
+    c[3 * i + 2] = k;
   }
   mesh.geometry.setAttribute('color', new THREE.BufferAttribute(c, 3));
 }
 
 const HEDGE_THICK = 0.55; // m (in the model)
+const SPRIGS = 3500; // tufts of leaves over the whole hedge
 const GRILLE_GAP = 1.3; // m left open in the hedge for each iron grille of the model
 const H_HALF = 1.075; // half a cell
 
@@ -68,8 +74,11 @@ export function hedgeGeometry(height) {
   const parts = [];
   const block = (x0, z0, x1, z1) => {
     const lx = Math.abs(x1 - x0) + HEDGE_THICK, lz = Math.abs(z1 - z0) + HEDGE_THICK;
-    const g = new RoundedBoxGeometry(lx, height, lz, 2, 0.14);
+    // finely divided (about every 20 cm), so that its surface can bulge (see clip)
+    const seg = Math.min(14, Math.max(4, Math.ceil(Math.max(lx, height, lz) / 0.2)));
+    const g = new RoundedBoxGeometry(lx, height, lz, seg, 0.2);
     g.translate((x0 + x1) / 2, height / 2, (z0 + z1) / 2);
+    g.deleteAttribute('uv');
     parts.push(g);
   };
   for (let j = 0; j <= MAZE_ROWS; j++) {
@@ -92,9 +101,90 @@ export function hedgeGeometry(height) {
       block(xb(i), zb(j), xb(i), zb(j + 1));
     }
   }
-  const g = mergeGeometries(parts.map((p) => p.toNonIndexed()));
+  const merged = mergeGeometries(parts);
   for (const p of parts) p.dispose();
+  return clip(merged);
+}
+
+// Value noise in 3D (0 .. 1), smooth, from a position in metres.
+function noise3(x, y, z) {
+  const fx = Math.floor(x), fy = Math.floor(y), fz = Math.floor(z);
+  const h = (i, j, k) => {
+    const n = Math.sin((fx + i) * 127.1 + (fy + j) * 311.7 + (fz + k) * 74.7) * 43758.5453;
+    return n - Math.floor(n);
+  };
+  const sx = x - fx, sy = y - fy, sz = z - fz;
+  const u = sx * sx * (3 - 2 * sx), v = sy * sy * (3 - 2 * sy), w = sz * sz * (3 - 2 * sz);
+  const l = (a, b, t) => a + (b - a) * t;
+  return l(
+    l(l(h(0, 0, 0), h(1, 0, 0), u), l(h(0, 1, 0), h(1, 1, 0), u), v),
+    l(l(h(0, 0, 1), h(1, 0, 1), u), l(h(0, 1, 1), h(1, 1, 1), u), v), w);
+}
+const fbm = (x, y, z) => 0.55 * noise3(x, y, z) + 0.3 * noise3(x * 2.1, y * 2.1, z * 2.1) + 0.15 * noise3(x * 4.3, y * 4.3, z * 4.3);
+
+// A hedge clipped by hand: its blocks welded, then each point pushed in or out along its normal (bulges about a
+// metre wide, smaller lumps), its normals made again so that the light shows them.
+function clip(geo) {
+  const g = mergeVertices(geo, 1e-3);
+  geo.dispose();
+  const pos = g.attributes.position, nor = g.attributes.normal;
+  const p = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i);
+    n.fromBufferAttribute(nor, i);
+    if (p.y < 0.02) continue; // (its foot on the ground)
+    const d = (fbm(p.x * 0.9, p.y * 0.9, p.z * 0.9) - 0.5) * 0.3 + (noise3(p.x * 4, p.y * 4, p.z * 4) - 0.5) * 0.07;
+    p.addScaledVector(n, d);
+    pos.setXYZ(i, p.x, p.y, p.z);
+  }
+  g.computeVertexNormals();
   return g;
+}
+
+// Tufts of leaves sticking out of the hedge (`geo`: its surface), `count` of them, area for area: each a pair of
+// crossed leafy cards (src/assets/3d/tex/maze-hedge-sprig.webp, scripts/3d/hedge-texture.py) leaning out of it.
+export function hedgeSprigs(geo, count, material, rng = Math.random) {
+  const pos = geo.attributes.position, idx = geo.index;
+  const tri = idx ? idx.count / 3 : pos.count / 3;
+  const at = (k) => (idx ? idx.getX(k) : k);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const areas = new Float32Array(tri);
+  let total = 0;
+  for (let t = 0; t < tri; t++) {
+    a.fromBufferAttribute(pos, at(3 * t)); b.fromBufferAttribute(pos, at(3 * t + 1)); c.fromBufferAttribute(pos, at(3 * t + 2));
+    total += b.sub(a).cross(c.sub(a)).length() / 2;
+    areas[t] = total;
+  }
+  const card = new THREE.PlaneGeometry(1, 1).translate(0, 0.42, 0);
+  const cross = mergeGeometries([card, card.clone().rotateY(Math.PI / 2)]);
+  const mesh = new THREE.InstancedMesh(cross, material, count);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), spin = new THREE.Quaternion();
+  const n = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), sc = new THREE.Vector3();
+  const col = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    // a triangle, as likely as it is large, and a point on it
+    const r = rng() * total;
+    let lo = 0, hi = tri - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (areas[mid] < r) lo = mid + 1; else hi = mid; }
+    a.fromBufferAttribute(pos, at(3 * lo)); b.fromBufferAttribute(pos, at(3 * lo + 1)); c.fromBufferAttribute(pos, at(3 * lo + 2));
+    let u = rng(), v = rng();
+    if (u + v > 1) { u = 1 - u; v = 1 - v; }
+    p.copy(a).addScaledVector(b.clone().sub(a), u).addScaledVector(c.clone().sub(a), v);
+    n.copy(b).sub(a).cross(c.clone().sub(a)).normalize();
+    if (p.y < 0.25) { i--; continue; } // (none at its very foot)
+    // out of the surface, leaning a little toward the sky, turned at random round it
+    n.lerp(up, 0.25).normalize();
+    q.setFromUnitVectors(up, n);
+    spin.setFromAxisAngle(up, rng() * Math.PI);
+    q.multiply(spin);
+    const s = 0.25 + rng() * 0.25;
+    p.addScaledVector(n, -0.06);
+    m.compose(p, q, sc.set(s, s, s));
+    mesh.setMatrixAt(i, m);
+    mesh.setColorAt(i, col.setRGB(0.66, 0.72, 0.64).multiplyScalar(0.8 + rng() * 0.4));
+  }
+  card.dispose();
+  return mesh;
 }
 
 // Readies the loaded model once (its copies share it): a hedge labyrinth. Its walls a clipped boxwood hedge built
@@ -134,6 +224,18 @@ export function dressLabyrinth(root, tex) {
   boxUv(wall, new THREE.Matrix4(), HEDGE_TEX_M);
   hedgeShade(wall, new THREE.Matrix4(), top);
   root.add(wall);
+  // and its tufts sticking out (fewer on modest devices: tex says so with lowTex)
+  if (tex) {
+    const sprig = new THREE.MeshStandardMaterial({
+      name: 'Brins', map: tex('maze-hedge-sprig'), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85,
+    });
+    let seed = 1;
+    const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const tufts = hedgeSprigs(wall.geometry, SPRIGS, sprig, rng);
+    tufts.name = 'Brins';
+    tufts.receiveShadow = true;
+    root.add(tufts);
+  }
   for (const o of meshes) {
     const name = o.material?.name ?? '';
     const toRoot = new THREE.Matrix4().multiplyMatrices(rootInv, o.matrixWorld);
