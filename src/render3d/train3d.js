@@ -31,6 +31,9 @@ export const TRACK_WIDTH = 2.2; // m, the asphalt ribbon
 const EDGE = 0.14; // m, each light edge
 const TRACK_Y = 0.035; // m above the ground
 const WHEEL_TRACK = 1.32; // m between the left and the right wheels (Roue_*: z = -+0.66)
+// A wheel node (as three.js names it: 'Roue_1_Droite.001' -> 'Roue_1_Droite001'), not the meshes under it
+// ('Roue_1_Droite · Caoutchouc' -> 'Roue_1_Droite_·_Caoutchouc', turned -90 degrees about X: never spun themselves).
+export const WHEEL_NODE = /^Roue_(\d)_(Droite|Gauche)(\d{3})?$/;
 const WHEEL_SPIN = 1; // +1: rotation.z grows as the rame rolls forward (the model rolls toward -X); -1 if they turn backwards
 const STEER_SIGN = -1; // Direction_*.rotation.y = STEER_SIGN x angle (a turn toward +y on the map is a turn about -Y)
 const SEAT_HIP = 0.1; // m: the hips above the top of a bench
@@ -454,7 +457,7 @@ export function buildTrain3d(kits, train, T, spawnPerson) {
     const node = src.getObjectByName(v.name);
     if (!node) return null;
     let axle = null;
-    node.traverse((o) => { if (!axle && /^Roue_1_/.test(o.name)) axle = o; });
+    node.traverse((o) => { if (!axle && WHEEL_NODE.exec(o.name)?.[1] === '1') axle = o; });
     const ax = axle ? node.worldToLocal(axle.getWorldPosition(new THREE.Vector3())).x : 0;
     const pivot = new THREE.Group();
     node.removeFromParent();
@@ -463,7 +466,7 @@ export function buildTrain3d(kits, train, T, spawnPerson) {
     holder.add(pivot);
     node.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
     const wheels = [];
-    node.traverse((o) => { if (/^Roue_\d_(Droite|Gauche)/.test(o.name)) wheels.push({ o, z0: o.rotation.z }); });
+    node.traverse((o) => { if (WHEEL_NODE.test(o.name)) wheels.push({ o, z0: o.rotation.z }); });
     const steer = {};
     for (const side of ['Droite', 'Gauche']) {
       const d = node.getObjectByName(`Direction_${side}`);
@@ -494,6 +497,7 @@ export function buildTrain3d(kits, train, T, spawnPerson) {
 
   // the passengers: id -> { e (once spawned), state: 'seat' | 'walk', hipsY }
   const people = new Map();
+  let spawnFailed = false;
   const seatBody = (p) => {
     const e = p.e;
     for (const a of Object.values(e.actions)) a.stop();
@@ -572,11 +576,15 @@ export function buildTrain3d(kits, train, T, spawnPerson) {
           if (people.get(id) !== p) return;
           p.e = e;
           group.add(e.obj);
-        }).catch(() => { p.failed = true; });
+        }).catch((err) => {
+          p.failed = true;
+          if (!spawnFailed) console.error(err); // (once: every passenger would say the same)
+          spawnFailed = true;
+        });
       }
       if (!p.e) continue;
       const v = ctx.visitors?.get(id);
-      const k = v?.ride?.seat ?? run.passengers.indexOf(id);
+      const k = Math.min(v?.ride?.seat ?? run.passengers.indexOf(id), SEATS_TOTAL - 1); // (older states: 16 seats)
       const sp = seatPlace(k);
       const veh = vehicles[sp.vehicle];
       const P = poses[sp.vehicle];

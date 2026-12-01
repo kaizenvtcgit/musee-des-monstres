@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
+import { readFileSync } from 'node:fs';
 import { DRIVER, LOCO_AXLE_X, VEHICLES, SEATS_TOTAL, STATION } from '../../src/sim/train-model.js';
 import { vehiclePoint, cabDoor, consistPose } from '../../src/sim/train-run.js';
 import { createTrain } from '../../src/sim/train.js';
 import {
   steerAngles, driverTransform, seatedPose, seatTurn, seatPlace, quayWalk, modelYaw, quayCurve, DEFAULT_RIG,
-  progressFromSamples, trackLine,
+  progressFromSamples, trackLine, WHEEL_NODE,
 } from '../../src/render3d/train3d.js';
 
 const T = 2.5;
@@ -268,5 +269,20 @@ describe('trackLine', () => {
     const arc = pts.filter((p) => p.x > 14.01 && p.y > 12.01 && p.y < 12.99);
     expect(arc.length).toBeGreaterThan(3);
     for (const p of arc) expect(Math.hypot(p.x - 14, p.y - 13)).toBeCloseTo(1);
+  });
+});
+
+describe('the wheels of the real model', () => {
+  it('WHEEL_NODE matches the 12 wheel nodes (as GLTFLoader names them), none of the meshes under them', () => {
+    const buf = Buffer.from(JSON.parse(readFileSync(new URL('../../src/assets/3d/train.glb.json', import.meta.url), 'utf8')).glb, 'base64');
+    const json = JSON.parse(buf.toString('utf8', 20, 20 + buf.readUInt32LE(12)));
+    const names = json.nodes.map((n) => THREE.PropertyBinding.sanitizeNodeName(n.name ?? ''));
+    const hit = names.map((n, i) => (WHEEL_NODE.test(n) ? i : -1)).filter((i) => i >= 0);
+    expect(hit.length).toBe(12);
+    // a wheel's children (its rubber, rim...) also start with Roue_n_*: never taken
+    const kids = hit.flatMap((i) => json.nodes[i].children ?? []);
+    expect(kids.length).toBeGreaterThan(0);
+    for (const k of kids) expect(WHEEL_NODE.test(names[k])).toBe(false);
+    expect(names.some((n) => /^Roue_1_Droite001$/.test(n))).toBe(true);
   });
 });

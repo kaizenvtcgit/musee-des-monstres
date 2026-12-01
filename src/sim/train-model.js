@@ -19,10 +19,12 @@ const quay = (name) => `Ouvrir_${name}_Porte_${QUAY_SIDE}`;
 // The station (models/train/gare_du_petit_train.glb): 8.18 x 4.17 m, 4.1 m high, no animation. 'scale' draws it 1.19
 // times larger so it fills w x buildingD tiles; 'd' also counts the quay-track row: the footprint is dy in
 // [-(d - 1), 0], dy = 0 the quay track and dy = -1, -2 (buildingD rows) the building. 'stopS': where the front axle of
-// the locomotive stops, measured from the entry end of the quay (w x 2.5 = 10 m), so that the rame (RAME: its body in
-// s, nose in front of the front axle, 9.13 m long over everything) is centred on it: (10 - 9.13) / 2 - RAME.nose.
+// the locomotive stops, measured from the entry end of the quay (w x 2.5 = 10 m) in the running direction, so that the
+// rame is centred on the quay. Its body trails behind the front axle along the curve: it spans [stopS - RAME.rear,
+// stopS - RAME.nose] (the nose, RAME.nose < 0, in front), 9.13 m long; with margin = (10 - 9.13) / 2 at each end,
+// stopS = 10 - margin + RAME.nose = 8.8.
 // Triangles after lightening: about 73 000 for the train, 26 600 for the driver, 40 000 for the station.
-export const STATION = { w: 4, d: 3, scale: 1.19, stopS: 1.2, buildingD: 2 };
+export const STATION = { w: 4, d: 3, scale: 1.19, stopS: 8.8, buildingD: 2 };
 export const RAME = { nose: -0.76, rear: 8.37 };
 
 // board: where the boarding point (Embarquement_*) of the quay side is: x along the rame (s), z across the model

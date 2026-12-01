@@ -1594,6 +1594,7 @@ export class ParkScene {
       if (trains.has(id)) continue;
       e.t3?.dispose();
       this.trains3d.delete(id);
+      this.trainCurves?.delete(id);
     }
   }
 

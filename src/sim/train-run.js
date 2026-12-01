@@ -33,7 +33,7 @@
 // 'exiting' (DRIVER.exitSec: out of service, the rame at the quay) -> 'walkingIn' -> 'home'. He walks at
 // DRIVER.walkSpeed between the station's door (driverHome) and the locomotive's cab door at the quay (cabDoor).
 import { BALANCE } from '../config/balance.js';
-import { STATION, VEHICLES, RAME, WHEEL_RADIUS, WHEELBASE_LOCO, DRIVER, LOCO_AXLE_X } from './train-model.js';
+import { STATION, VEHICLES, RAME, WHEEL_RADIUS, WHEELBASE_LOCO, DRIVER, LOCO_AXLE_X, SEATS_TOTAL } from './train-model.js';
 import { buildCurve, tileAtS, stationLayout, TILE_M as TILE } from './train-track.js';
 import { quayStep, seenStep, alight, releaseQueue, dropGone, dangerTiles } from './train.js';
 
@@ -222,7 +222,7 @@ export function crossingBusy(ctx, tx, ty) {
 export function readyToDepart(train, ctx) { // eslint-disable-line no-unused-vars
   const run = train.run;
   if (!run.passengers.length) return false;
-  if (run.passengers.length >= train.capacity) return true;
+  if (run.passengers.length >= Math.min(train.capacity, SEATS_TOTAL)) return true;
   return run.firstAt != null && run.t - run.firstAt >= BALANCE.trainMaxWaitSec;
 }
 

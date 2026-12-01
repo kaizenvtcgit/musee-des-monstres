@@ -267,5 +267,5 @@ if (process.argv[1] && process.argv[1].endsWith('measure-train.mjs')) {
   const scale = Math.floor(Math.min((W * T) / dx, (D * T) / dz) * 100) / 100;
   const w2 = Math.ceil((dx * scale) / T), d2 = Math.ceil((dz * scale) / T);
   console.log(`station: ${r2(dx)} x ${r2(dz)} m, height ${r2(all[1][1])}; at scale 1: ${W} x ${D} tiles; scale ${scale} -> ${w2} x ${d2} tiles`);
-  console.log(`STATION = { w: ${w2}, d: ${d2 + 1}, scale: ${scale}, stopS: ${r2((w2 * T - trainLength) / 2 - nose)}, buildingD: ${d2} }  // d = buildingD + 1 (the quay-track row); quay ${w2 * T} m, rame ${r2(trainLength)} m centred`);
+  console.log(`STATION = { w: ${w2}, d: ${d2 + 1}, scale: ${scale}, stopS: ${r2(w2 * T - (w2 * T - trainLength) / 2 + nose)}, buildingD: ${d2} }  // d = buildingD + 1 (the quay-track row); quay ${w2 * T} m, rame ${r2(trainLength)} m centred`);
 }

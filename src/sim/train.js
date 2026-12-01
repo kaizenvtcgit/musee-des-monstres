@@ -227,7 +227,7 @@ export function quayStep(train, ctx, dt) {
     return true;
   }
   if (run.phase === 'boarding') {
-    while (train.queue.length && run.passengers.length < train.capacity && run.board >= BALANCE.trainBoardSec) {
+    while (train.queue.length && run.passengers.length < Math.min(train.capacity, SEATS_TOTAL) && run.board >= BALANCE.trainBoardSec) {
       run.board -= BALANCE.trainBoardSec;
       board(train, byId.get(train.queue[0]), ctx);
     }
