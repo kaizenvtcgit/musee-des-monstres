@@ -212,6 +212,29 @@ export function generateTextures(scene) {
     g.fillRect(12, 46, 5, 12);
     g.fillRect(47, 46, 5, 12);
   });
+  // the Path menu's bridge: a wooden arch over water, its railing
+  tex(scene, 'bridge', 64, 64, (g) => {
+    g.fillStyle(0x3a86c8);
+    g.fillRect(4, 44, 56, 14);
+    g.fillStyle(0x8a6a48);
+    g.fillRect(6, 30, 52, 7);
+    g.fillRect(10, 37, 6, 21);
+    g.fillRect(48, 37, 6, 21);
+    g.fillStyle(0xb08a5e);
+    g.fillRect(6, 18, 52, 4);
+    for (const x of [8, 20, 32, 44, 54]) g.fillRect(x, 18, 3, 13);
+  });
+  // the Path menu's tunnel: a glass tube under water, a path through it
+  tex(scene, 'tunnel', 64, 64, (g) => {
+    g.fillStyle(0x3a86c8);
+    g.fillRect(4, 6, 56, 52);
+    g.fillStyle(0xbfe3f5);
+    g.fillEllipse(32, 40, 50, 30);
+    g.fillStyle(0x3a86c8);
+    g.fillEllipse(32, 42, 42, 22);
+    g.fillStyle(0xc9c2b4);
+    g.fillRect(10, 46, 44, 7);
+  });
   // the Activities menu: a little stone maze
   tex(scene, 'activity', 64, 64, (g) => {
     g.fillStyle(0xd8ccb0);

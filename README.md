@@ -60,7 +60,13 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
 - **Sélection** : clic sur un monstre, un visiteur, un gardien, un bâtiment ou un enclos pour ouvrir sa fiche.
   Clique sur la **tente** (base d'expédition) pour lancer une expédition, puis sur l'**incubateur** pour placer le
   monstre né (on voit les œufs dedans, qui brillent et bougent à l'approche de l'éclosion).
-- **Allée** : glisser pour tracer.
+- **Allée** : un petit menu s'ouvre juste au-dessus du bouton :
+  - **Allée** : glisser pour tracer, tout droit.
+  - **Pont** : partir d'une allée, glisser case par case au-dessus d'un enclos, relâcher de l'autre côté. Une
+    passerelle en bois (planches patinées, garde-corps à croix de Saint-André, grosses poutres) sur des piles de
+    pierre, un escalier à chaque bout (`src/render3d/bridge3d.js`).
+  - **Tunnel** : glisser tout droit à travers un bassin, un tube de verre passe dessous (aussi : touche **U** avec
+    l'outil Allée).
 - **Enclos** : choisir l'habitat, puis glisser un rectangle. Deux enclos voisins du même habitat fusionnent.
 - **Mobilier** : un menu où l'on choisit quoi poser sur l'herbe, près des allées : banc, poubelle, lampadaire, pot
   de plante, arbuste, jardinière, rochers (100 pièces, rendent les visiteurs heureux autour), le distributeur de
@@ -201,7 +207,7 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
   `pine_sapling_small`, banc `painted_wooden_bench`, lampadaire `street_lamp_01`, poubelle `metal_trash_can`,
   arbuste `shrub_03`, pot `potted_plant_02`, jardinière `planter_box_01`, de [Poly Haven](https://polyhaven.com)
   (licence CC0), allégés avec gltf-transform.
-- Sols : textures photo de [ambientCG](https://ambientcg.com) (licence CC0) — pelouse Grass004, allées PavingStones070, enclos Lava003, Tiles093, Ground068, Snow013, Ground110, Ground111, Ground071, PavingStones138, Rock012, Snow015, Snow008A ; abri du kraken : roche Rock022 ; labyrinthe : gravier Gravel023, pierres du mur du minotaure Bricks100, et la haie composée par `scripts/3d/hedge-texture.py` avec les feuilles photographiées LeafSet022 et LeafSet024.
+- Sols : textures photo de [ambientCG](https://ambientcg.com) (licence CC0) — pelouse Grass004, allées PavingStones070, enclos Lava003, Tiles093, Ground068, Snow013, Ground110, Ground111, Ground071, PavingStones138, Rock012, Snow015, Snow008A ; abri du kraken : roche Rock022 ; ponts : planches Planks040, bois Wood049 ; labyrinthe : gravier Gravel023, pierres du mur du minotaure Bricks100, et la haie composée par `scripts/3d/hedge-texture.py` avec les feuilles photographiées LeafSet022 et LeafSet024.
 - Visiteurs et gardiens : packs « Ultimate Modular Men / Women » de [Quaternius](https://quaternius.com) (licence CC0).
 - Voitures du parking : « [Cars Pack](https://quaternius.com/packs/cars.html) » de Quaternius (licence CC0),
   originaux dans `models/cars/`.

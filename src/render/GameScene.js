@@ -699,7 +699,8 @@ export class GameScene extends Phaser.Scene {
     const cells = [];
     const { grid } = this.world;
     const type = this.tool.type;
-    if (type === 'select') return cells;
+    // (nothing to preview while choosing in a menu: Path, Furniture, Snack, Activities...)
+    if (type === 'select' || type.startsWith('pick')) return cells;
     const diamondAt = (tx, ty, ok) => cells.push({ tx, ty, ok });
     if (type === 'parking') {
       const x0 = parkingX(tile), ok = canPlaceParking(this.world, x0).ok;

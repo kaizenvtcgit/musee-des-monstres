@@ -18,7 +18,6 @@ import { eraseGame } from '../save/storage.js';
 const TOOLS = [
   { type: 'select', label: 'tool.select', icon: 'visitor-0' },
   { type: 'path', label: 'tool.path', icon: 'tile-path', price: () => t('tool.perTile', { n: BALANCE.pathCost }) },
-  { type: 'bridge', label: 'tool.bridge', icon: 'tile-path', price: () => t('tool.perTile', { n: BALANCE.bridgeCostPerTile }) },
   { type: 'enclosure', label: 'tool.enclosure', icon: 'tile-forest', price: () => t('tool.perTile', { n: BALANCE.enclosureCostPerTile }) },
   { type: 'decoration', label: 'tool.decoration', icon: 'decoration', price: () => t('tool.from', { n: 100 }) },
   { type: 'furniture', label: 'tool.furniture', icon: 'furniture', price: () => t('tool.from', { n: BALANCE.decorationCost }) },
@@ -77,7 +76,7 @@ class UI {
       <div id="toolbar" class="card"></div>
       <div id="hint" class="card" style="display:none"></div>
       <button id="rotate" class="card" style="display:none" title="R">↻ ${esc(t('tool.rotate'))}</button>
-      <button id="underground" class="card" style="display:none" title="U">⇩ ${esc(t('tool.tunnel'))}</button>
+      <div id="pathmenu" class="card"></div>
       <div id="help" class="card">${esc(t('hud.help'))}</div>
       ${testMode ? `<div id="testbadge" class="card" title="${esc(t('test.help'))}">${esc(t('test.badge'))}</div>` : ''}`;
     this.el = (id) => this.root.querySelector(`#${id}`);
@@ -88,8 +87,8 @@ class UI {
     this.el('decors').addEventListener('pointerdown', (e) => this.onDecor(e));
     this.el('shop').addEventListener('pointerdown', (e) => this.onShop(e));
     this.el('rotate').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.rotateTool(); });
-    this.el('underground').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.toggleUnderground(); });
-    for (const id of ['hud', 'panel', 'toolbar', 'habitats', 'decors', 'shop', 'objectives']) {
+    this.el('pathmenu').addEventListener('pointerdown', (e) => this.onPathMenu(e));
+    for (const id of ['hud', 'panel', 'toolbar', 'habitats', 'decors', 'shop', 'objectives', 'pathmenu']) {
       this.el(id).addEventListener('wheel', (e) => e.stopPropagation());
     }
   }
@@ -153,6 +152,7 @@ class UI {
     if (this.scene) this.scene.setTool(tool);
     const DECOR_TOOLS = ['pickDecor', 'decor', 'shelter'];
     let active = tool.type === 'enclosure' || tool.type === 'pickHabitat' ? 'enclosure' : tool.type;
+    if (['pickPath', 'bridge'].includes(tool.type)) active = 'path';
     if (DECOR_TOOLS.includes(tool.type)) active = 'decoration';
     if (['pickFurniture', 'decoration', 'atm', 'lectern'].includes(tool.type)) active = 'furniture';
     if (tool.type === 'pickSnack') active = 'snack';
@@ -187,14 +187,43 @@ class UI {
     const turns = !!this.scene?.constructor.ROTATABLE?.has(tool.type);
     this.el('rotate').style.display = turns ? 'block' : 'none';
     if (turns) hint = hint ? `${hint} · ${t('tool.dragToTurn')}` : t('tool.dragToTurn');
-    // the path tool digs tunnels under the basins in its underground mode (U or this button)
-    this.el('underground').style.display = tool.type === 'path' ? 'block' : 'none';
-    this.el('underground').classList.toggle('active', tool.type === 'path' && !!tool.under);
+    // the Path button's little menu (path, bridge, tunnel), open just above it while choosing
+    this.renderPathMenu(tool.type === 'pickPath');
     if (tool.type === 'path' && tool.under) hint = t('tool.tunnelHint');
     this.hint(hint);
   }
 
-  // The path tool's underground mode on or off (U or the "Souterrain" button); false when the tool is not the path.
+  // The little menu over the Path button: a path, a bridge over an enclosure, a tunnel under a basin (src/sim/bridge.js,
+  // src/sim/tunnel.js), each with its price per tile. `open`: shown (just above the button) or not.
+  renderPathMenu(open) {
+    const menu = this.el('pathmenu');
+    menu.classList.toggle('open', open);
+    if (!open) return;
+    const items = [
+      ['path', 'tile-path', t('tool.path'), BALANCE.pathCost, t('path.pathHelp')],
+      ['bridge', 'bridge', t('tool.bridge'), BALANCE.bridgeCostPerTile, t('tool.bridgeHint')],
+      ['tunnel', 'tunnel', t('path.tunnel'), BALANCE.tunnelCostPerTile, t('tool.tunnelHint')],
+    ];
+    menu.innerHTML = items.map(([k, icon, name, n, help]) => `
+      <button data-way="${k}" title="${esc(help)}"><img src="${this.img(icon)}" height="30"><small>${esc(name)}</small><small class="price">${esc(t('tool.perTile', { n }))}</small></button>`).join('');
+    // just above the Path button
+    const btn = this.el('toolbar').querySelector('button[data-tool="path"]');
+    if (btn) {
+      const r = btn.getBoundingClientRect(), root = this.root.getBoundingClientRect();
+      menu.style.left = `${r.left + r.width / 2 - root.left}px`;
+      menu.style.bottom = `${root.bottom - r.top + 14}px`;
+    }
+  }
+
+  onPathMenu(e) {
+    const btn = e.target.closest('button[data-way]');
+    if (!btn) return;
+    e.stopPropagation();
+    const way = btn.dataset.way;
+    this.setTool(way === 'tunnel' ? { type: 'path', under: true } : { type: way });
+  }
+
+  // The path tool's underground mode on or off (U, or Tunnel in the Path menu); false when the tool is not the path.
   toggleUnderground() {
     if (this.tool?.type !== 'path') return false;
     this.setTool({ ...this.tool, under: !this.tool.under });
@@ -218,7 +247,8 @@ class UI {
       this.select(this.selection?.kind === 'staff' ? null : { kind: 'staff' });
       return;
     }
-    if (type === 'enclosure') this.setTool({ type: 'pickHabitat' });
+    if (type === 'path') this.setTool({ type: this.tool?.type === 'pickPath' ? 'select' : 'pickPath' });
+    else if (type === 'enclosure') this.setTool({ type: 'pickHabitat' });
     else if (type === 'decoration') this.setTool({ type: 'pickDecor' });
     else if (type === 'furniture') this.setTool({ type: 'pickFurniture' });
     else if (type === 'snack') this.setTool({ type: 'pickSnack' });

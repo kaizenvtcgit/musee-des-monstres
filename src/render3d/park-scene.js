@@ -496,7 +496,7 @@ export class ParkScene {
     const old = this.wallGroup;
     if (old) {
       this.s3.remove(old);
-      old.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+      old.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); // (not the textures: shared)
     }
     const group = (this.wallGroup = new THREE.Group());
     this.s3.add(group);
@@ -610,34 +610,20 @@ export class ParkScene {
 
   // ---------------------------------------------------------------- bridges
 
-  // The bridges over the enclosures (src/sim/bridge.js): a wooden footbridge high enough for the tallest monster,
-  // on stone piers like the wall posts (src/render3d/bridge3d.js).
+  // The bridges over the enclosures (src/sim/bridge.js): a timber footbridge high enough for the tallest monster,
+  // on stone piers (src/render3d/bridge3d.js).
   buildBridges() {
     const old = this.bridgeGroup;
     if (old) {
       this.s3.remove(old);
-      old.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+      old.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); // (not the textures: shared)
     }
     const { grid, builder } = this.world;
-    // the stones of the wall posts, repeated for the height of each pier (kept: few different heights)
-    this.pierMaps ??= new Map();
-    const stoneMap = (h) => {
-      const k = Math.round(h * 4) / 4;
-      if (!this.pierMaps.has(k)) {
-        const t = this.tex('wall', true, 'wall-pier').clone();
-        t.repeat.set(0.5, k / 1.5);
-        t.needsUpdate = true;
-        this.pierMaps.set(k, t);
-      }
-      return this.pierMaps.get(k);
-    };
-    const stoneNormal = this.tex('wall-n', false, 'wall-n-pier');
-    stoneNormal.repeat.set(0.5, 2.5);
     const isWater = (tx, ty) => {
       const e = grid.getTile(tx, ty)?.occupant && builder.enclosures.get(grid.getTile(tx, ty).occupant);
       return !!e && WATERS[e.habitat] !== undefined;
     };
-    this.bridgeGroup = buildBridgeGroup(this.world, T, { stoneMap, stoneNormal, isWater, basinBottom: BASIN_BOTTOM });
+    this.bridgeGroup = buildBridgeGroup(this.world, T, { tex: (n, c) => this.tex(n, c), isWater, basinBottom: BASIN_BOTTOM });
     this.s3.add(this.bridgeGroup);
   }
 
