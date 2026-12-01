@@ -31,6 +31,8 @@ import { createDiver, stepDiver, diveLimit } from '../render/dive.js';
 import { buildFeedingPlatform } from './feeding3d.js';
 import { ziplineKit, buildZipline, makeTower, ZiplineGhost } from './zipline3d.js';
 import { geometryOf } from '../sim/zipline.js';
+import { buildLabyrinth, dressLabyrinth } from './labyrinth3d.js';
+import { seaCave } from './seacave.js';
 import { layoutOf, platformHeightAt, showState } from '../sim/feeding.js';
 import { showKraken, keeperRoute, keeperTime } from '../render/feedingshow.js';
 import { antiTile, lavaChannels, reliefGeometry, pathFringe, wallShade, groundDetails } from './grounds.js';
@@ -496,7 +498,7 @@ export class ParkScene {
     const old = this.wallGroup;
     if (old) {
       this.s3.remove(old);
-      old.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+      old.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); // (not the textures: shared)
     }
     const group = (this.wallGroup = new THREE.Group());
     this.s3.add(group);
@@ -610,34 +612,20 @@ export class ParkScene {
 
   // ---------------------------------------------------------------- bridges
 
-  // The bridges over the enclosures (src/sim/bridge.js): a wooden footbridge high enough for the tallest monster,
-  // on stone piers like the wall posts (src/render3d/bridge3d.js).
+  // The bridges over the enclosures (src/sim/bridge.js): a timber footbridge high enough for the tallest monster,
+  // on stone piers (src/render3d/bridge3d.js).
   buildBridges() {
     const old = this.bridgeGroup;
     if (old) {
       this.s3.remove(old);
-      old.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+      old.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); // (not the textures: shared)
     }
     const { grid, builder } = this.world;
-    // the stones of the wall posts, repeated for the height of each pier (kept: few different heights)
-    this.pierMaps ??= new Map();
-    const stoneMap = (h) => {
-      const k = Math.round(h * 4) / 4;
-      if (!this.pierMaps.has(k)) {
-        const t = this.tex('wall', true, 'wall-pier').clone();
-        t.repeat.set(0.5, k / 1.5);
-        t.needsUpdate = true;
-        this.pierMaps.set(k, t);
-      }
-      return this.pierMaps.get(k);
-    };
-    const stoneNormal = this.tex('wall-n', false, 'wall-n-pier');
-    stoneNormal.repeat.set(0.5, 2.5);
     const isWater = (tx, ty) => {
       const e = grid.getTile(tx, ty)?.occupant && builder.enclosures.get(grid.getTile(tx, ty).occupant);
       return !!e && WATERS[e.habitat] !== undefined;
     };
-    this.bridgeGroup = buildBridgeGroup(this.world, T, { stoneMap, stoneNormal, isWater, basinBottom: BASIN_BOTTOM });
+    this.bridgeGroup = buildBridgeGroup(this.world, T, { tex: (n, c) => this.tex(n, c), isWater, basinBottom: BASIN_BOTTOM });
     this.s3.add(this.bridgeGroup);
   }
 
@@ -681,64 +669,7 @@ export class ParkScene {
     for (const l of this.lecterns ?? []) l.sign.texture.dispose();
     const lecterns = (this.lecterns = []); // { b, sign }
     const feedings = (this.feedings = []); // { b, fp (once its model is loaded) }
-    for (const b of this.world.builder.buildings.values()) {
-      let cx = ((b.x0 + b.x1) / 2) * T, cz = ((b.y0 + b.y1) / 2) * T;
-      // standing on a path (src/sim/pathfurniture.js): at the edge behind it, the middle of the path left free
-      if (b.onPath) {
-        const back = turnOffset(0, -1, b.rot ?? 0);
-        cx += back.dx * (T / 2 - 0.3);
-        cz += back.dy * (T / 2 - 0.3);
-      }
-      if (b.type === 'snack') {
-        // the stand the player chose in the Snack menu: the Kraken's waffles or the Dragon's grill (src/config/stands.js)
-        const { model, front, fire } = standOf(b);
-        // a real kiosk next to the visitors: counter about waist high, the edge of its roof about 2.3 m up
-        // (3.1 m across: it overhangs its tile a little)
-        this.placeModel(group, model, cx, cz, 3.1, this.facing(b) + front, b.id);
-        if (fire) this.addFire(group, cx, cz, this.facing(b) + front, fire);
-      } else if (b.type === 'atm') {
-        // the cash machine (src/assets/3d/atm.glb.json, from models/parking/ATM.fbx): 0.67 m wide, its screen
-        // toward the path
-        this.placeModel(group, 'atm', cx, cz, 0.67, this.facing(b), b.id);
-      } else if (b.type === 'lectern') {
-        // an information lectern (src/render3d/lectern3d.js), its sloping top toward the path; its sign is drawn
-        // by updateLecterns
-        this.placeModel(group, 'lectern', cx, cz, LECTERN_WIDTH, this.facing(b), b.id);
-        const sign = makeSign();
-        sign.group.position.set(cx, 0, cz);
-        sign.group.rotation.y = this.facing(b);
-        sign.group.userData.buildingId = b.id;
-        group.add(sign.group);
-        lecterns.push({ b, sign });
-      } else if (b.type === 'feedingPlatform') {
-        // the kraken feeding platform on its 4 x 2 tiles, its pontoon over the basin (src/render3d/feeding3d.js);
-        // its winch, chain and basket moved by syncFeeding
-        const f = { b, fp: null };
-        feedings.push(f);
-        this.model('feeding').then((m) => {
-          if (this.buildGroup !== group) return; // rebuilt meanwhile
-          f.fp = buildFeedingPlatform(m.scene, b, layoutOf(b), T, BASIN_BOTTOM);
-          group.add(f.fp.group);
-        }).catch((err) => console.error(err));
-      } else if (b.type === 'souvenir') {
-        // the same: the edge of its roof about 2.4 m up, its dragon on top about 3.8 m
-        this.placeModel(group, 'fabrique-a-monstres', cx, cz, 3.25, this.facing(b), b.id);
-      } else if (b.type === 'hatchery') {
-        this.placeIncubator(group, cx, cz, b.id);
-      } else if (b.type === 'expeditionBase') {
-        // a military tent about 3 m tall on its 3 x 3 tiles (the model is very wide for its height: it overhangs them a little)
-        // furnished inside (seen through its door and windows): models/blender/musee-decors.blend, scene TentInterior
-        this.placeModel(group, 'expedition-base', cx, cz, (b.x1 - b.x0 + 1) * T * 1.13, this.faceToPath(b), b.id, 'expedition-interior');
-      } else {
-        // a garden decoration: the one picked in the Furniture menu (older games: picked from its id)
-        const n = Number(String(b.id).replace(/\D/g, '')) || 0;
-        const v = GARDEN.find((g) => g.name === b.look) ?? GARDEN[n % GARDEN.length];
-        const rot = b.rot != null ? quarterAngle(b.rot) : v.facePath ? this.faceToPath(b) : (n * 2.39996) % (Math.PI * 2);
-        const g = garden.get(v.name) ?? garden.set(v.name, { v, items: [], ids: [] }).get(v.name);
-        g.items.push({ cx, cz, rot });
-        g.ids.push(b.id);
-      }
-    }
+    for (const b of this.world.builder.buildings.values()) this.addBuilding(group, b, { garden, lecterns, feedings });
     // the Dragon's ziplines (src/render3d/zipline3d.js): tower, platform, cable, and a trolley riding it (syncZiplines)
     const ziplines = (this.ziplines3d = []);
     for (const z of this.world.builder.ziplines.values()) {
@@ -752,11 +683,95 @@ export class ParkScene {
     }
     // the entrance gate (open), across the entrance path
     const { tx, ty } = this.world.entrance;
-    const needDecor = [...garden.values()].some((g) => g.v.decor);
-    Promise.all([this.props(), needDecor ? this.decorNodes() : new Map()]).then(([props, decor]) => {
-      if (this.buildGroup !== group) return; // rebuilt meanwhile
+    this.props().then((props) => {
+      if (!this.live(group)) return; // rebuilt meanwhile
       const gate = props.get('entranceGate');
       if (gate) group.add(instanceGroup(gate, [place(tx * T, 0, ty * T, 0, 3.7 / gate.userData.size.x)], { base: null }));
+    }).catch((err) => console.error(err));
+    this.addGarden(group, garden);
+  }
+
+  // Whether a group being filled (the buildings, or the preview of what is being placed) is still shown.
+  live(group) {
+    return group === this.buildGroup || group === this.previewGroup;
+  }
+
+  // Building `b` into `group` (some parts once their model is loaded); the garden decorations are gathered in
+  // acc.garden (drawn together by addGarden), the lecterns' signs and feeding platforms listed in acc.
+  // acc.preview: only the look of it (no sign).
+  addBuilding(group, b, acc) {
+    const { garden, lecterns, feedings } = acc;
+    let cx = ((b.x0 + b.x1) / 2) * T, cz = ((b.y0 + b.y1) / 2) * T;
+    // standing on a path (src/sim/pathfurniture.js): at the edge behind it, the middle of the path left free
+    if (b.onPath) {
+      const back = turnOffset(0, -1, b.rot ?? 0);
+      cx += back.dx * (T / 2 - 0.3);
+      cz += back.dy * (T / 2 - 0.3);
+    }
+    if (b.type === 'snack') {
+      // the stand the player chose in the Snack menu: the Kraken's waffles or the Dragon's grill (src/config/stands.js)
+      const { model, front, fire } = standOf(b);
+      // a real kiosk next to the visitors: counter about waist high, the edge of its roof about 2.3 m up
+      // (3.1 m across: it overhangs its tile a little)
+      this.placeModel(group, model, cx, cz, 3.1, this.facing(b) + front, b.id);
+      if (fire) this.addFire(group, cx, cz, this.facing(b) + front, fire);
+    } else if (b.type === 'atm') {
+      // the cash machine (src/assets/3d/atm.glb.json, from models/parking/ATM.fbx): 0.67 m wide, its screen
+      // toward the path
+      this.placeModel(group, 'atm', cx, cz, 0.67, this.facing(b), b.id);
+    } else if (b.type === 'lectern') {
+      // an information lectern (src/render3d/lectern3d.js), its sloping top toward the path; its sign is drawn
+      // by updateLecterns
+      this.placeModel(group, 'lectern', cx, cz, LECTERN_WIDTH, this.facing(b), b.id);
+      if (acc.preview) return;
+      const sign = makeSign();
+      sign.group.position.set(cx, 0, cz);
+      sign.group.rotation.y = this.facing(b);
+      sign.group.userData.buildingId = b.id;
+      group.add(sign.group);
+      lecterns.push({ b, sign });
+    } else if (b.type === 'feedingPlatform') {
+      // the kraken feeding platform on its 4 x 2 tiles, its pontoon over the basin (src/render3d/feeding3d.js);
+      // its winch, chain and basket moved by syncFeeding
+      const f = { b, fp: null };
+      feedings.push(f);
+      this.model('feeding').then((m) => {
+        if (!this.live(group)) return; // rebuilt meanwhile
+        f.fp = buildFeedingPlatform(m.scene, b, layoutOf(b), T, BASIN_BOTTOM);
+        group.add(f.fp.group);
+      }).catch((err) => console.error(err));
+    } else if (b.type === 'labyrinth') {
+      // the minotaur's labyrinth on its 8 x 7 tiles (src/render3d/labyrinth3d.js)
+      this.model('labyrinth').then((m) => {
+        if (!this.live(group)) return; // rebuilt meanwhile
+        group.add(buildLabyrinth(m.scene, b, T, (n, c) => this.tex(n, c)));
+      }).catch((err) => console.error(err));
+    } else if (b.type === 'souvenir') {
+      // the same: the edge of its roof about 2.4 m up, its dragon on top about 3.8 m
+      this.placeModel(group, 'fabrique-a-monstres', cx, cz, 3.25, this.facing(b), b.id);
+    } else if (b.type === 'hatchery') {
+      this.placeIncubator(group, cx, cz, b.id);
+    } else if (b.type === 'expeditionBase') {
+      // a military tent about 3 m tall on its 3 x 3 tiles (the model is very wide for its height: it overhangs them a little)
+      // furnished inside (seen through its door and windows): models/blender/musee-decors.blend, scene TentInterior
+      this.placeModel(group, 'expedition-base', cx, cz, (b.x1 - b.x0 + 1) * T * 1.13, this.faceToPath(b), b.id, 'expedition-interior');
+    } else {
+      // a garden decoration: the one picked in the Furniture menu (older games: picked from its id)
+      const n = Number(String(b.id).replace(/\D/g, '')) || 0;
+      const v = GARDEN.find((g) => g.name === b.look) ?? GARDEN[n % GARDEN.length];
+      const rot = b.rot != null ? quarterAngle(b.rot) : v.facePath ? this.faceToPath(b) : (n * 2.39996) % (Math.PI * 2);
+      const g = garden.get(v.name) ?? garden.set(v.name, { v, items: [], ids: [] }).get(v.name);
+      g.items.push({ cx, cz, rot });
+      g.ids.push(b.id);
+    }
+  }
+
+  // The garden decorations gathered by addBuilding, each kind drawn by instancing.
+  addGarden(group, garden) {
+    if (!garden.size) return;
+    const needDecor = [...garden.values()].some((g) => g.v.decor);
+    Promise.all([this.props(), needDecor ? this.decorNodes() : new Map()]).then(([props, decor]) => {
+      if (!this.live(group)) return; // rebuilt meanwhile
       for (const { v, items, ids } of garden.values()) {
         const tpl = v.decor ? decor.get(v.decor) : props.get(v.name);
         if (!tpl) continue;
@@ -870,9 +885,10 @@ export class ParkScene {
       this.shelterP.then((nodes) => {
         if (this.decorGroup !== group) return; // rebuilt meanwhile
         for (const it of shelters) {
-          const node = nodes.get(it.name);
-          if (!node) continue;
-          const obj = node.clone(true);
+          // the kraken's: a sea cave sculpted in src/render3d/seacave.js (the model's is left)
+          const node = it.name === 'shelter-water' ? null : nodes.get(it.name);
+          if (!node && it.name !== 'shelter-water') continue;
+          const obj = node ? node.clone(true) : seaCave((n, c) => this.tex(n, c));
           obj.position.set(it.tx * T, it.y(0), it.ty * T);
           obj.scale.setScalar(T * it.k);
           obj.rotation.y = it.rot;
@@ -900,7 +916,7 @@ export class ParkScene {
   // `inside`: a model of what is inside it, made in the same frame as it (the tent's furnishings), placed with it.
   placeModel(group, name, cx, cz, width, rot = 0, id = null, inside = null) {
     this.model(name).then((m) => {
-      if (this.buildGroup !== group) return; // rebuilt meanwhile
+      if (!this.live(group)) return; // rebuilt meanwhile
       const obj = m.scene.clone(true);
       const size = m.box.getSize(new THREE.Vector3());
       const s = width / Math.max(size.x, size.z);
@@ -957,7 +973,7 @@ export class ParkScene {
     this.eggSlots = [];
     this.eggs3d = new Map();
     this.model('incubator').then((m) => {
-      if (this.buildGroup !== group) return; // rebuilt meanwhile
+      if (!this.live(group)) return; // rebuilt meanwhile
       const inc = m.scene.clone(true);
       const size = m.box.getSize(new THREE.Vector3());
       // about 2.8 m across and 3 m tall: big enough for its five 80 cm eggs under the glass bell
@@ -1218,9 +1234,10 @@ export class ParkScene {
       e.obj.visible = it.visible !== false;
       e.moving = (e.moving ?? 0) * 0.8 + (speed > 0.15 ? 0.2 : 0);
       if (it.drive?.sprite.anims?.currentAnim) {
-        this.followAnimation(e, it.drive, d > 0.002 ? Math.atan2(dx, dz) : null, dt, it.swims);
+        this.followAnimation(e, it.drive, d > 0.002 ? Math.atan2(dx, dz) : it.face ?? null, dt, it.swims);
       } else {
         if (d > 0.002) this.turnTo(e, Math.atan2(dx, dz), dt);
+        else if (it.face != null) this.turnTo(e, it.face, dt);
         this.play(e, e.moving > 0.5 ? it.walk : it.idle);
         if (e.actions?.[it.walk]) e.actions[it.walk].timeScale = it.walkScale ?? 1;
       }
@@ -1424,19 +1441,21 @@ export class ParkScene {
       this.ziplineKit().then((kit) => this.portraits.set(id, this.snapshot(makeTower(kit, 0), 96, 96))).catch((err) => console.error(err));
       return null;
     }
-    const make = stand || key === 'atm' || key === 'lectern' || key === 'feedingPlatform'
-      ? this.model(stand ?? (key === 'feedingPlatform' ? 'feeding' : key)).then((m) => m.scene.clone(true))
+    const make = stand || key === 'atm' || key === 'lectern' || key === 'feedingPlatform' || key === 'labyrinth'
+      ? this.model(stand ?? (key === 'feedingPlatform' ? 'feeding' : key)).then((m) => (key === 'labyrinth' ? dressLabyrinth(m.scene, (n, c) => this.tex(n, c)) : m.scene).clone(true))
       : Promise.all([this.props(), this.decorNodes()]).then(([props, decor]) => {
         const v = GARDEN.find((g) => g.name === key);
         const tpl = v?.decor ? decor.get(v.decor) : props.get(key);
         return tpl ? tpl.clone(true) : null;
       });
-    make.then((obj) => { if (obj) this.portraits.set(id, this.snapshot(obj, 96, 96)); }).catch((err) => console.error(err));
+    // (the labyrinth seen from high up, to see its maze)
+    const from = key === 'labyrinth' ? new THREE.Vector3(0.5, 1.3, 1) : undefined;
+    make.then((obj) => { if (obj) this.portraits.set(id, this.snapshot(obj, 96, 96, from)); }).catch((err) => console.error(err));
     return null;
   }
 
-  // Renders an object alone, seen from the front and a little from the side, into a w x h picture (data URL).
-  snapshot(obj, w, h) {
+  // Renders an object alone, seen from `from` (by default the front and a little from the side), into a w x h picture (data URL).
+  snapshot(obj, w, h, from = new THREE.Vector3(0.45, 0.25, 1)) {
     obj.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(obj, true);
     const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
@@ -1448,7 +1467,7 @@ export class ParkScene {
     scene.add(sun);
     const cam = new THREE.PerspectiveCamera(28, w / h, 0.01, 1000);
     const r = Math.max(size.y, size.x * 0.9, size.z * 0.9) * 0.6 / Math.tan(THREE.MathUtils.degToRad(14));
-    cam.position.copy(c).add(new THREE.Vector3(0.45, 0.25, 1).normalize().multiplyScalar(r));
+    cam.position.copy(c).add(from.clone().normalize().multiplyScalar(r));
     cam.lookAt(c);
     // drawn twice as big, then reduced (smooth edges)
     const W = w * 2, H = h * 2;
@@ -1490,13 +1509,23 @@ export class ParkScene {
     for (const v of this.world.visitors) {
       if (v.state === 'gone' || !v.pos || !near(v.pos.x, v.pos.y)) continue;
       const k = [...v.id].reduce((s, c) => s * 31 + c.charCodeAt(0), 7) >>> 0;
-      items.push({ id: v.id, kind: 'visitor', x: v.pos.x, y: v.pos.y, y3: this.heightOf(v), model: this.modelOf({ kind: 'visitor', id: v.id }), walk: v.state === 'fleeing' ? 'Run' : 'Walk', idle: 'Idle', h: 1.62 + (k % 7) * 0.04, ...this.follow(v.id) });
+      items.push({ id: v.id, kind: 'visitor', x: v.pos.x, y: v.pos.y, y3: this.heightOf(v), model: this.modelOf({ kind: 'visitor', id: v.id }), walk: v.state === 'fleeing' ? 'Run' : 'Walk', idle: 'Idle', h: 1.62 + (k % 7) * 0.04, face: this.showFacing(v), ...this.follow(v.id) });
     }
     for (const kp of this.world.keepers) {
       if (!kp.pos || !near(kp.pos.x, kp.pos.y)) continue;
       items.push({ id: kp.id, kind: 'keeper', x: kp.pos.x, y: kp.pos.y, y3: this.heightOf(kp), model: KEEPER_MODEL, walk: kp.state === 'chasing' ? 'Run' : 'Walk', idle: 'Idle', h: 1.8, ...this.follow(kp.id), icon: kp.state === 'chasing' ? 'bubble-alert' : null });
     }
     this.sync(this.people, items, (it) => this.spawn(it.model, it.h), dt);
+  }
+
+  // Which way a visitor at its spot of a feeding show looks (radians, as turnTo): at the basket (null otherwise).
+  showFacing(v) {
+    const spot = v.state === 'watching' && v.target?.kind === 'show' ? v.target.spot : null;
+    if (!spot || Math.hypot(v.pos.x - spot.x, v.pos.y - spot.y) > 0.01) return null;
+    const b = this.world.builder.buildings.get(v.target.id);
+    if (!b) return null;
+    const { basket } = layoutOf(b);
+    return Math.atan2(basket.x - v.pos.x, basket.y - v.pos.y);
   }
 
   // The vendor behind the counter of each snack stand (src/assets/3d/vendor-snack.glb.json, its clips:
@@ -1670,6 +1699,49 @@ export class ParkScene {
   // ---------------------------------------------------------------- placement preview
 
   // Coloured squares on the tiles of the preview: [{ tx, ty, ok }], green where possible, red if not.
+  // What is being placed, seen as it will be, see-through (tinted red where it cannot go): `spec` is a building as
+  // the builder would make it ({ type, x0, y0, x1, y1, rot, look, variant, onPath, inWater }) and `ok`; null: none.
+  showPreview(spec) {
+    const key = spec ? JSON.stringify(spec) : null;
+    if (key === this.previewKey) return;
+    this.previewKey = key;
+    if (this.previewGroup) {
+      this.s3.remove(this.previewGroup);
+      this.previewGroup.traverse((o) => {
+        if (!o.isMesh) return;
+        if (o.userData.ghostMat) [o.material].flat().forEach((m) => m.dispose());
+        if (o.userData.ownGeometry) o.geometry.dispose(); // (made for it alone: the winch's chain)
+      });
+    }
+    this.previewGroup = null;
+    if (!spec) return;
+    const group = (this.previewGroup = new THREE.Group());
+    const tint = new THREE.Color(spec.ok ? 0xffffff : 0xff3020);
+    // each part as it comes (models load in their own time): see-through copies of its materials
+    const ghost = (obj) => obj.traverse((o) => {
+      if (!o.isMesh || o.userData.ghostMat) return;
+      const one = (m) => {
+        const g = m.clone();
+        Object.assign(g, { transparent: true, opacity: spec.ok ? 0.6 : 0.5, depthWrite: false });
+        if (g.color) g.color.multiply(tint);
+        if (!spec.ok && g.emissive) g.emissive.setRGB(0.35, 0.02, 0);
+        return g;
+      };
+      o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material);
+      o.userData.ghostMat = true;
+      o.castShadow = false;
+      o.raycast = () => {}; // (not picked)
+    });
+    group.addEventListener('childadded', (e) => {
+      ghost(e.child);
+      e.child.addEventListener?.('childadded', (f) => ghost(f.child));
+    });
+    const garden = new Map();
+    this.addBuilding(group, { id: 'preview', ...spec }, { garden, lecterns: [], feedings: [], preview: true });
+    this.addGarden(group, garden);
+    this.s3.add(group);
+  }
+
   // An arrow on the ground, from the centre of what is being placed toward its front (cells.arrow, GameScene).
   showArrow(a) {
     if (!this.arrow) {
@@ -1716,6 +1788,7 @@ export class ParkScene {
     // the zipline being placed: its tower, platform and cable, see-through (src/render3d/zipline3d.js)
     if (cells?.zipline && !this.zipKit) this.ziplineKit().catch((err) => console.error(err));
     (this.zipGhost ??= new ZiplineGhost(this.s3)).show(this.zipKit, cells?.zipline ?? null, T);
+    this.showPreview(cells?.preview ?? null);
     this.ghost.instanceMatrix.needsUpdate = true;
     if (this.ghost.instanceColor) this.ghost.instanceColor.needsUpdate = true;
   }

@@ -52,15 +52,28 @@ Le parc est en 3D, vu du dessus.
 **Outils** (barre du bas) : le clic gauche utilise l'outil sur la case visée, quel que soit l'angle de la caméra ;
 un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** revient à la Sélection.
 
+**Orienter ce qu'on pose** (stands, boutique, mobilier, pupitre, distributeur, abris, plateforme, labyrinthe) : on
+voit le vrai modèle en transparence là où il ira, déjà tourné (teinté de rouge s'il ne peut pas aller là). Pour le
+tourner : **appuyer** sur la case où le poser, **glisser** vers le côté où il doit regarder (haut, bas, gauche ou
+droite), **relâcher**. Un simple clic le pose comme il vient (un stand face à l'allée). Le sens choisi est gardé
+pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
+
 - **Sélection** : clic sur un monstre, un visiteur, un gardien, un bâtiment ou un enclos pour ouvrir sa fiche.
   Clique sur la **tente** (base d'expédition) pour lancer une expédition, puis sur l'**incubateur** pour placer le
   monstre né (on voit les œufs dedans, qui brillent et bougent à l'approche de l'éclosion).
-- **Allée** : glisser pour tracer.
+- **Allée** : un petit menu s'ouvre juste au-dessus du bouton :
+  - **Allée** : glisser pour tracer, tout droit.
+  - **Pont** : partir d'une allée, glisser case par case au-dessus d'un enclos, relâcher de l'autre côté. Une
+    passerelle en bois (planches patinées, garde-corps à croix de Saint-André, grosses poutres) sur des piles de
+    pierre, un escalier à chaque bout (`src/render3d/bridge3d.js`).
+  - **Tunnel** : glisser tout droit à travers un bassin, un tube de verre passe dessous (aussi : touche **U** avec
+    l'outil Allée).
 - **Enclos** : choisir l'habitat, puis glisser un rectangle. Deux enclos voisins du même habitat fusionnent.
 - **Mobilier** : un menu où l'on choisit quoi poser sur l'herbe, près des allées : banc, poubelle, lampadaire, pot
-  de plante, arbuste, jardinière, rochers (100 pièces, rendent les visiteurs heureux autour) et le distributeur de
-  billets (400 pièces : les visiteurs qui passent devant dépensent ensuite 25 % de plus au snack et à la boutique).
-- **Tyrolienne du dragon** (menu Mobilier, 3 000 pièces) : une tour de pierre à escalier extérieur, un câble et une
+  de plante, arbuste, jardinière, rochers (100 pièces, rendent les visiteurs heureux autour), le distributeur de
+  billets (400 pièces : les visiteurs qui passent devant dépensent ensuite 25 % de plus au snack et à la boutique)
+  et le pupitre d'information.
+- **Tyrolienne du dragon** (menu Activités, 3 000 pièces) : une tour de pierre à escalier extérieur, un câble et une
   plateforme d'arrivée, posés en **deux clics** sur l'herbe : la tour, puis l'arrivée. Entre les deux, l'aperçu montre
   la plateforme, le câble et la hauteur de la tour recalculée à chaque mouvement (vert : possible ; rouge, avec la
   raison : trop proche, trop loin, tour trop haute, pas assez de place sous le câble…). **Échap** reprend la tour sans
@@ -80,6 +93,16 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
   (1 à 3) marchent jusqu'à l'entrée, et quand ils sont tous revenus elle sort en marche arrière et repart. La
   barrière de la voie d'accès se lève devant chaque voiture, à côté de la guérite et de son gardien. Plein
   (11 places), les visiteurs arrivent à pied comme avant. Clic dessus : sa fiche (places occupées, démolition).
+- **Activités** : un menu avec les grandes attractions.
+  - **Nourrissage du kraken** (2 000 pièces) : une plateforme au bord d'un bassin, son escalier sur une allée.
+    Toutes les 3 minutes, un soigneur descend un panier de poissons au treuil et le kraken vient le chercher ; les
+    visiteurs des environs montent regarder, chacun à sa place le long de la rambarde.
+  - **Labyrinthe du minotaure** (6 000 pièces) : un labyrinthe de haies sur 8 × 7 cases d'herbe. Devant son entrée
+    et sa sortie (en vert dans l'aperçu), un bout d'allée est posé avec lui s'il n'y en a pas (10 pièces chacun) :
+    il reste à le relier aux allées du parc. Les visiteurs le parcourent
+    une fois par visite (parfois en se trompant de chemin, entre ses hautes haies de buis) et en ressortent plus
+    contents. Le couloir du fond,
+    derrière ses deux grilles de fer, attend le minotaure : il effraiera les visiteurs sans pouvoir les atteindre.
 - **Gardien** : rattrape les monstres évadés (un « ! » au-dessus de sa tête pendant la poursuite).
 - **Démolir** : retire une allée, un enclos, un bâtiment ou une décoration.
 
@@ -90,6 +113,9 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
 - Les monstres vivent leur vie : ils flânent, regardent autour d'eux, s'étirent, font la sieste, menacent quand ils
   sont malheureux. Un monstre malheureux s'évade : clique dessus pour l'attraper, ou embauche des gardiens.
 - Les bulles au-dessus des têtes disent l'humeur (cœur : ravi, points : s'ennuie, pomme : a faim, « ! » rouge : a peur).
+- Le parc fait **64 × 60 cases** (160 × 150 m), l'entrée au milieu de son bord sud. Une partie commencée quand il
+  ne faisait que 40 × 40 s'ouvre dans le grand parc, déplacée au milieu de son bord sud (`growSave`,
+  `src/sim/save.js`) : tout y est à sa place, et il y a de la place tout autour pour s'agrandir.
 - La partie est **sauvegardée automatiquement** dans le navigateur (toutes les 20 secondes et quand on quitte la
   page) et reprend à la réouverture. Le bouton **Nouvelle partie** (deux clics) efface la sauvegarde.
 - Sur un ordinateur modeste ou un téléphone, l'image s'allège toute seule si le jeu ralentit (moins de pixels,
@@ -103,6 +129,8 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
   vérification et le chariot), place sous le visiteur suspendu, descente du chariot (testés dans
   `tests/sim/zipline.test.js`). Réglages dans `balance.js` (`ziplineTargetSlope`, distances, sections, flèche…).
 - `src/sim/parking.js` : le parking, ses voitures et leurs trajets (testés dans `tests/sim/parking.test.js`).
+- `src/sim/labyrinth.js` : le labyrinthe du minotaure (pose, parcours des visiteurs) ; son plan (murs, grilles,
+  points du modèle) est dans `src/config/labyrinth.js`, sa 3D dans `src/render3d/labyrinth3d.js`.
 - `src/render3d/` : ce qu'on voit, en 3D (three.js).
   - `park-scene.js` : le parc (sol, allées, murs, bâtiments, forêt), reconstruit quand il change ; les monstres et
     les personnes ; le choix de ce qui est sous le pointeur ; les bulles ; les portraits des fiches.
@@ -138,6 +166,12 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
   (`models/blender/musee-decors.blend`, scène `MuseeShelters`) pour 3 × 3 cases, leurs matières précalculées en
   textures (couleur, relief, lueur), avec une vraie grotte creusée où le monstre entre. Le jeu les met à l'échelle
   de leur monstre (`SHELTER_MODEL_SCALE`, `src/render/shelterpath.js`).
+  L'abri du kraken n'est plus celui-là : c'est une grotte marine sculptée par le jeu (`src/render3d/seacave.js`) :
+  une roche escarpée (une forme décrite par une distance, bosselée et hérissée d'arêtes par du bruit, transformée en
+  surface par « marching cubes »), percée d'une arche qui plonge dans l'eau, en roche de bord de mer feuilletée
+  (ambientCG Rock022, plaquée selon ses trois faces), mouillée et verdie d'algues au ras de l'eau, plus claire sur le
+  dessus, noire au fond de la grotte, avec des algues pendantes (`tex/seacave-kelp.webp`, dessinées par
+  `scripts/3d/kelp-texture.py`), des coquillages et de l'écume à son pied.
 - `expedition-interior.glb.json` : l'aménagement de la tente d'expédition (plancher, table, lits de camp,
   caisses, œuf dans la paille, lampe), fait dans Blender (scène `TentInterior`) dans le repère du modèle de la tente,
   placé avec elle (`placeModel`, paramètre `inside`).
@@ -155,6 +189,24 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
   l'herbe sèche, sol sombre avec flaques luisantes, congères et plaques de glace lisse, toundra où la terre perce sous
   la neige, sommet enneigé aux crêtes rocheuses, dunes de cendre, colonnes de basalte hexagonales, ruines envahies
   d'herbe, roche du cristal parcourue de veines lumineuses. Les petits détails (touffes, cailloux) suivent le relief.
+- `labyrinth.glb.json` : le labyrinthe du minotaure (`models/labyrinth/labyrinthe_minotaure_complexe.glb`, modelé par
+  l'auteur du jeu), 9 × 8 cellules de 2,15 m, mis à 0,964 pour tenir sur 8 × 7 cases. Ses nœuds vides
+  (`Entree_Visiteurs`, `Sortie_Visiteurs`, `Entree_Minotaure`, `Attente_Minotaure`, `Minotaure_Embuscade`,
+  `Public_Embuscade`, `Minotaure_Final`, `Public_Final`) sont repris dans `src/config/labyrinth.js`. Le jeu en fait un
+  labyrinthe de haies : une haie de buis taillée de 2,65 m (on ne voit pas par-dessus), construite d'un seul tenant
+  à partir de son plan (`hedgeGeometry`, `src/render3d/labyrinth3d.js`) puis bosselée comme une taille à la main
+  (`clip`), plus claire par plaques et sur le dessus, hérissée de touffes de feuilles (`hedgeSprigs`,
+  `tex/maze-hedge-sprig.webp`), les murs de pierre du modèle cachés ; ses
+  dalles deviennent une allée de gravier ; ses grilles de fer restent. Tout autour du couloir du minotaure (le mur qui le sépare du
+  labyrinthe, son mur nord avec sa porte, ses deux bouts), les murs sont en pierre, plus solides (`mazeWalls`,
+  `stoneGeometry` : pierres irrégulières `tex/maze-wall*`, décalées face par face pour que deux murs
+  parallèles ne montrent pas les mêmes pierres, nuancées par plaques comme les sols (`antiTile`), piliers de part et d'autre des grilles et de la porte, couvertines sur le dessus) ; les haies qui y
+  arrivent s'arrêtent contre la pierre. La texture de la
+  haie (`tex/maze-hedge*`) est composée par `python3 scripts/3d/hedge-texture.py` à partir de vraies feuilles
+  photographiées (ambientCG LeafSet022 et LeafSet024) : des milliers, tournées et empilées en profondeur, avec leur
+  relief, les creux sombres entre elles ; le gravier vient aussi d'ambientCG. Refait par
+  `npx @gltf-transform/cli optimize … --compress quantize --simplify false --join false --flatten false --instance
+  false --palette false --prune false`, puis `glb-to-json.mjs`.
 - Les personnes ne sont pas dans `models/` (trop lourdes) : les originaux sont les dossiers glTF « Individual
   Characters » des packs [Ultimate Modular Men](https://quaternius.com/packs/ultimatemodularcharacters.html)
   et [Ultimate Modular Women](https://quaternius.com/packs/ultimatemodularwomen.html).
@@ -179,7 +231,7 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
   `pine_sapling_small`, banc `painted_wooden_bench`, lampadaire `street_lamp_01`, poubelle `metal_trash_can`,
   arbuste `shrub_03`, pot `potted_plant_02`, jardinière `planter_box_01`, de [Poly Haven](https://polyhaven.com)
   (licence CC0), allégés avec gltf-transform.
-- Sols : textures photo de [ambientCG](https://ambientcg.com) (licence CC0) — pelouse Grass004, allées PavingStones070, enclos Lava003, Tiles093, Ground068, Snow013, Ground110, Ground111, Ground071, PavingStones138, Rock012, Snow015, Snow008A.
+- Sols : textures photo de [ambientCG](https://ambientcg.com) (licence CC0) — pelouse Grass004, allées PavingStones070, enclos Lava003, Tiles093, Ground068, Snow013, Ground110, Ground111, Ground071, PavingStones138, Rock012, Snow015, Snow008A ; abri du kraken : roche Rock022 ; ponts : planches Planks040, bois Wood049 ; labyrinthe : gravier Gravel023, pierres du mur du minotaure Bricks100, et la haie composée par `scripts/3d/hedge-texture.py` avec les feuilles photographiées LeafSet022 et LeafSet024.
 - Visiteurs et gardiens : packs « Ultimate Modular Men / Women » de [Quaternius](https://quaternius.com) (licence CC0).
 - Voitures du parking : « [Cars Pack](https://quaternius.com/packs/cars.html) » de Quaternius (licence CC0),
   originaux dans `models/cars/`.

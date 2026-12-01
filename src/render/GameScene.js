@@ -25,6 +25,7 @@ import { lecternSpotOk } from '../sim/lectern.js';
 import { PATH_FURNITURE, pathSpotOk, pathFacing } from '../sim/pathfurniture.js';
 import { canPlaceParking, parkingTiles, parkingRow, isOnParking, PARKING_W } from '../sim/parking.js';
 import { checkPlatform, platformLayout, autoPlatformRot, layoutOf } from '../sim/feeding.js';
+import { checkLabyrinth, labyrinthLayout, autoLabyrinthRot } from '../sim/labyrinth.js';
 import { showKraken, FEEDING_PHASES } from './feedingshow.js';
 import { checkZipline, ziplineGeometry, groundAltitude } from '../sim/zipline.js';
 
@@ -74,6 +75,7 @@ export class GameScene extends Phaser.Scene {
     this.dragStart = null;
     this.pathStart = null;
     this.ziplineStart = null;
+    this.orient = null;
   }
 
   // Escape: calls off the zipline whose tower was placed, if any (true), before leaving the tool.
@@ -444,6 +446,8 @@ export class GameScene extends Phaser.Scene {
 
   // left button pressed on a tile
   toolDown(tile) {
+    // something that can be turned: put where pressed, turned toward where the pointer is dragged (see toolMove)
+    if (GameScene.ROTATABLE.has(this.tool.type)) this.orient = { at: tile, rot: null };
     if (this.tool.type === 'enclosure') this.dragStart = tile;
     if (this.tool.type === 'path') this.pathStart = tile; // a straight path, laid when let go
     if (this.tool.type === 'bridge') this.bridgeTrace = [{ tx: tile.tx, ty: tile.ty }]; // drawn tile by tile
@@ -454,11 +458,18 @@ export class GameScene extends Phaser.Scene {
   // right after toolDown, with leftDown false.
   toolMove(tile, leftDown) {
     if (this.tool.type === 'bridge' && leftDown && this.bridgeTrace) this.bridgeTrace = traceToward(this.bridgeTrace, tile);
+    if (this.orient && leftDown) {
+      // dragged off the tile pressed: it faces that way (the side the pointer is on, up, down, left or right)
+      const dx = tile.tx - this.orient.at.tx, dy = tile.ty - this.orient.at.ty;
+      if (dx || dy) this.orient.rot = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 3 : 1) : dy > 0 ? 0 : 2;
+      return this.ghostCells(this.orient.at);
+    }
     return this.ghostCells(tile);
   }
 
   // the tool's drag was let go (no click): forget its start
   toolCancel() {
+    this.orient = null;
     this.dragStart = null;
     this.pathStart = null;
     this.bridgeTrace = null;
@@ -467,6 +478,13 @@ export class GameScene extends Phaser.Scene {
 
   // left button released (a click); `hit`: what the 3D view found under the pointer (see selectAt)
   toolUp(tile, hit) {
+    const o = this.orient;
+    this.orient = null;
+    if (o) {
+      // placed where it was pressed; a turn chosen by dragging is kept for the next ones (like R)
+      if (o.rot != null) this.tool.rot = o.rot;
+      return this.handleClick(o.at, hit);
+    }
     return this.handleClick(tile, hit);
   }
 
@@ -536,6 +554,10 @@ export class GameScene extends Phaser.Scene {
       case 'feedingPlatform':
         // the kraken feeding platform (src/sim/feeding.js), anchored on the clicked tile
         this.report(b.placeBuilding('feedingPlatform', tile.tx, tile.ty, { rot: this.placeTurns(tile) }));
+        break;
+      case 'labyrinth':
+        // the minotaur's labyrinth (src/sim/labyrinth.js), anchored on the clicked tile
+        this.report(b.placeBuilding('labyrinth', tile.tx, tile.ty, { rot: this.placeTurns(tile) }));
         break;
       case 'decoration':
       case 'snack':
@@ -647,14 +669,17 @@ export class GameScene extends Phaser.Scene {
   // ---- orientation of what is placed (src/sim/facing.js): R or the "Tourner" button turns it a quarter turn
 
   // Tools whose thing can be turned.
-  static ROTATABLE = new Set(['snack', 'souvenir', 'decoration', 'decor', 'shelter', 'lectern', 'atm', 'feedingPlatform']);
+  static ROTATABLE = new Set(['snack', 'souvenir', 'decoration', 'decor', 'shelter', 'lectern', 'atm', 'feedingPlatform', 'labyrinth']);
 
   // The turn it will be placed with on this tile: the one chosen, else as it comes (a stand faces the path,
   // a shelter's mouth +y; a decoration has none: null, as it comes).
   placeTurns(tile) {
+    if (this.orient?.rot != null) return this.orient.rot;
     if (this.tool.rot != null) return this.tool.rot;
     // the feeding platform: the way that fits the basin and the path there (src/sim/feeding.js)
     if (this.tool.type === 'feedingPlatform') return (tile && autoPlatformRot(this.world.builder, tile.tx, tile.ty)) ?? 0;
+    // the labyrinth: the first way whose entrance and exit both find a path there (src/sim/labyrinth.js)
+    if (this.tool.type === 'labyrinth') return tile ? autoLabyrinthRot(this.world.builder, tile.tx, tile.ty) : 0;
     // the cash machine or a lectern on a path: its back to the edge it stands at (src/sim/pathfurniture.js)
     if (tile && PATH_FURNITURE.has(this.tool.type) && this.world.grid.isPath(tile.tx, tile.ty)) return pathFacing(this.world.builder, this.tool.type, tile.tx, tile.ty);
     if (['snack', 'souvenir', 'lectern'].includes(this.tool.type)) return tile ? faceToPath(this.world.grid, tile.tx, tile.ty, tile.tx, tile.ty) : 0;
@@ -680,7 +705,9 @@ export class GameScene extends Phaser.Scene {
     if (GameScene.ROTATABLE.has(this.tool.type) && this.world.grid.inBounds(tile.tx, tile.ty)) {
       const q = this.placeTurns(tile);
       const n = this.tool.type === 'shelter' ? BALANCE.shelterSize : 1;
-      if (q != null) cells.arrow = { x: tile.tx + (n - 1) / 2, y: tile.ty + (n - 1) / 2, q, size: n };
+      const big = this.tool.type === 'feedingPlatform' || this.tool.type === 'labyrinth';
+      if (q != null && !big) cells.arrow = { x: tile.tx + (n - 1) / 2, y: tile.ty + (n - 1) / 2, q, size: n };
+      cells.preview = this.previewOf(tile, q, cells);
     }
     return cells;
   }
@@ -715,11 +742,32 @@ export class GameScene extends Phaser.Scene {
     return cells;
   }
 
+  // What is being placed on `tile`, turned by q, as the builder would make it (the 3D view shows it see-through,
+  // src/render3d/park-scene.js showPreview); null for what has no model of its own here (enclosure decorations,
+  // shelters: their tiles and arrow only).
+  previewOf(tile, q, cells) {
+    const { type, look, variant } = this.tool;
+    const ok = cells.length > 0 && cells.every((c) => c.ok);
+    const one = { x0: tile.tx, y0: tile.ty, x1: tile.tx, y1: tile.ty };
+    if (['snack', 'souvenir', 'atm', 'lectern'].includes(type)) {
+      const onPath = PATH_FURNITURE.has(type) && this.world.grid.isPath(tile.tx, tile.ty);
+      return { type, ...one, rot: q ?? 0, look, variant, onPath, ok };
+    }
+    if (type === 'decoration' && look) return { type, ...one, rot: q, look, ok };
+    if (type === 'feedingPlatform') {
+      const c = checkPlatform(this.world.builder, tile.tx, tile.ty, q ?? 0);
+      return { type, ...platformLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, inWater: !!c.inWater, ok };
+    }
+    if (type === 'labyrinth') return { type, ...labyrinthLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, ok };
+    return null;
+  }
+
   ghostTiles(tile) {
     const cells = [];
     const { grid } = this.world;
     const type = this.tool.type;
-    if (type === 'select') return cells;
+    // (nothing to preview while choosing in a menu: Path, Furniture, Snack, Activities...)
+    if (type === 'select' || type.startsWith('pick')) return cells;
     const diamondAt = (tx, ty, ok) => cells.push({ tx, ty, ok });
     if (type === 'parking') {
       const x0 = parkingX(tile), ok = canPlaceParking(this.world, x0).ok;
@@ -793,8 +841,21 @@ export class GameScene extends Phaser.Scene {
       }
       // (the reason shown while it cannot go, the tool's own hint back once it can)
       if (!r.ok) this.ui.hint(tr(`error.${r.reason}`), true);
-      else if (this.platformHint) this.ui.hint(tr('feeding.hint'));
+      else if (this.platformHint) this.ui.hint(`${tr('feeding.hint')} · ${tr('tool.dragToTurn')}`);
       this.platformHint = !r.ok;
+      return cells;
+    }
+    if (type === 'labyrinth') {
+      // its 8 x 7 tiles, green where it can go, else red; the paths its entrance and exit need, green when there
+      const rot = this.placeTurns(tile);
+      const r = checkLabyrinth(this.world.builder, tile.tx, tile.ty, rot);
+      const lay = labyrinthLayout(tile.tx, tile.ty, rot);
+      const bad = new Set((r.bad ?? []).map((c) => `${c.tx},${c.ty}`));
+      for (const c of lay.tiles) if (grid.inBounds(c.tx, c.ty)) diamondAt(c.tx, c.ty, !bad.has(`${c.tx},${c.ty}`));
+      for (const f of [lay.footIn, lay.footOut]) if (grid.inBounds(f.tx, f.ty)) diamondAt(f.tx, f.ty, !bad.has(`${f.tx},${f.ty}`));
+      if (!r.ok) this.ui.hint(tr(`error.${r.reason}`), true);
+      else if (this.labyrinthHint) this.ui.hint(`${tr('labyrinth.hint')} · ${tr('tool.dragToTurn')}`);
+      this.labyrinthHint = !r.ok;
       return cells;
     }
     if (type === 'demolish') {

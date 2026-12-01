@@ -19,10 +19,16 @@ const MIN_SPAWN_INTERVAL = 0.5;
 const SATISFACTION_MEMORY = 20;
 const ESCAPE_MEMORY_SEC = 300;
 
+// The park's size in tiles (it was 40 x 40: older saved games are moved into the middle of its south edge, see
+// src/sim/save.js). The entrance is in the middle of its south edge, the road and the car park beyond it.
+export const PARK_W = 64;
+export const PARK_H = 60;
+
 export class World {
-  constructor(seed = 1) {
+  // `size`: another size of park (the tests' small one)
+  constructor(seed = 1, size = { w: PARK_W, h: PARK_H }) {
     this.rng = createRng(seed);
-    this.grid = new Grid(40, 40);
+    this.grid = new Grid(size.w, size.h);
     this.wallet = new Wallet(BALANCE.startMoney);
     this.builder = new Builder(this.grid, this.wallet);
     this.monsters = new Map();
@@ -30,7 +36,7 @@ export class World {
     this.keepers = [];
     this.expeditionBase = new ExpeditionBase();
     this.hatchery = new Hatchery();
-    this.entrance = { tx: 20, ty: 39 };
+    this.entrance = { tx: Math.floor(size.w / 2), ty: size.h - 1 };
     this.parking = null; // the car park in front of the entrance (src/sim/parking.js)
     this.ticketPrice = BALANCE.ticketPriceDefault;
     this.speed = 1;
@@ -334,13 +340,16 @@ export class World {
   }
 }
 
-export function createInitialWorld(seed = 1) {
-  const w = new World(seed);
+// A new game: the entrance path, the expedition tent and the hatchery beside it, a first enclosure with its golem,
+// in the middle of the park's south edge. `size`: as World's.
+export function createInitialWorld(seed = 1, size) {
+  const w = new World(seed, size);
   const b = w.builder;
-  for (let y = 34; y <= 39; y++) b.placePath(20, y);
-  b.placeBuilding('expeditionBase', 21, 37, { free: true, fixed: true });
-  b.placeBuilding('hatchery', 18, 37, { free: true, fixed: true });
-  const enc = b.placeEnclosure(21, 34, 23, 35, 'forest');
+  const { tx: cx, ty: s } = w.entrance; // (20, 39 on the park of 40 x 40)
+  for (let y = s - 5; y <= s; y++) b.placePath(cx, y);
+  b.placeBuilding('expeditionBase', cx + 1, s - 2, { free: true, fixed: true });
+  b.placeBuilding('hatchery', cx - 2, s - 2, { free: true, fixed: true });
+  const enc = b.placeEnclosure(cx + 1, s - 5, cx + 3, s - 4, 'forest');
   const golem = createMonster('golem');
   w.monsters.set(golem.id, golem);
   placeMonsterInEnclosure(golem, b.enclosures.get(enc.id));

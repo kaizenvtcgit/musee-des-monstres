@@ -15,7 +15,7 @@ import { ParkScene, T, RING } from './park-scene.js';
 import { WalkMode } from './visit.js';
 import { t } from '../i18n/index.js';
 
-const DIST = { min: 7, max: 150, start: 48 }; // m, camera to the point looked at
+const DIST = { min: 7, max: 220, start: 48 }; // m, camera to the point looked at
 const ELEV = { min: 0.22, max: 1.5, start: 0.82 }; // radians above the horizon
 const START_AZ = Math.PI / 4; // looking along the diagonal of the park
 

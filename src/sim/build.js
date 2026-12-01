@@ -11,6 +11,7 @@ import { checkPlatform, autoPlatformRot, markPlatform, layoutOf, underPontoon } 
 import { checkZipline, markZipline } from './zipline.js';
 import { createTrain, markTrain, atQuay, circuitTiles, isStraightTile, trainStatus } from './train.js';
 import { stationLayout, checkTrace, isClosed } from './train-track.js';
+import { checkLabyrinth, autoLabyrinthRot, labyrinthOf } from './labyrinth.js';
 
 const BUILDING_DEFS = {
   decoration: { size: 1, price: BALANCE.decorationCost },
@@ -22,6 +23,8 @@ const BUILDING_DEFS = {
   hatchery: { size: 2, price: 0 },
   // the kraken feeding platform, 4 x 2 on the edge of a basin (its tiles: platformLayout in feeding.js, no `size`)
   feedingPlatform: { price: BALANCE.feedingShowCost },
+  // the minotaur's labyrinth, 8 x 7 (its tiles: labyrinthLayout in labyrinth.js)
+  labyrinth: { price: BALANCE.labyrinthCost },
 };
 
 const fail = (reason) => ({ ok: false, reason });
@@ -231,6 +234,22 @@ export class Builder {
     return { ok: true, id };
   }
 
+  // The minotaur's labyrinth anchored on (tx, ty) (src/sim/labyrinth.js); without `rot`, the first way that fits.
+  #placeLabyrinth(tx, ty, opts) {
+    const rot = opts.rot != null ? turns(opts.rot) : autoLabyrinthRot(this, tx, ty);
+    const c = checkLabyrinth(this, tx, ty, rot);
+    if (!c.ok) return fail(c.reason);
+    const price = opts.free ? 0 : BUILDING_DEFS.labyrinth.price;
+    if (!this.wallet.spend(opts.free ? 0 : c.cost)) return fail('noMoney');
+    const id = `labyrinth${this.nextId++}`;
+    const { x0, y0, x1, y1 } = c.layout.rect;
+    this.buildings.set(id, { id, type: 'labyrinth', x0, y0, x1, y1, price, fixed: false, rot });
+    this.#fillRect(x0, y0, x1, y1, id);
+    // a bit of path at its entrance and at its exit, where there was none
+    for (const f of c.stubs) this.grid.setGround(f.tx, f.ty, 'path');
+    return { ok: true, id };
+  }
+
   // Takes a feeding platform down (paid back like a building).
   #removePlatform(b) {
     this.buildings.delete(b.id);
@@ -272,11 +291,11 @@ export class Builder {
     const foot = (s) => s.tx - s.dx === tx && s.ty - s.dy === ty;
     for (const b of this.bridges.values()) if (b.stairs.some(foot)) return true;
     for (const t of this.tunnels.values()) if (t.ramps.some(foot)) return true;
-    // and the path at the foot of the stairs of a feeding platform
+    // and the path at the foot of the stairs of a feeding platform, at the entrance and exit of a labyrinth
     for (const b of this.buildings.values()) {
-      if (b.type !== 'feedingPlatform') continue;
-      const f = layoutOf(b).foot;
-      if (f.tx === tx && f.ty === ty) return true;
+      const feet = b.type === 'feedingPlatform' ? [layoutOf(b).foot]
+        : b.type === 'labyrinth' ? [labyrinthOf(b).footIn, labyrinthOf(b).footOut] : [];
+      if (feet.some((f) => f.tx === tx && f.ty === ty)) return true;
     }
     return false;
   }
@@ -461,6 +480,7 @@ export class Builder {
   // a snack: 'waffles' or 'grill'); without it (older games), the look is picked from its id.
   placeBuilding(type, tx, ty, opts = {}) {
     if (type === 'feedingPlatform') return this.#placePlatform(tx, ty, opts);
+    if (type === 'labyrinth') return this.#placeLabyrinth(tx, ty, opts);
     const def = BUILDING_DEFS[type];
     const x1 = tx + def.size - 1, y1 = ty + def.size - 1;
     if (!this.grid.inBounds(tx, ty) || !this.grid.inBounds(x1, y1)) return fail('outOfBounds');

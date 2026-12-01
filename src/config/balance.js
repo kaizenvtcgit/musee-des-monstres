@@ -65,6 +65,11 @@ export const BALANCE = {
   ziplineClearance: 0.5, // metres kept free under those feet, all along
   ziplineCheckStep: 0.5, // metres between two checks of the room under the cable
   ziplineWatchRadius: 5, // tiles: visitors this near the cable enjoy watching the rides (like a decoration)
+  // the minotaur's labyrinth (src/sim/labyrinth.js): an activity the visitors walk through
+  labyrinthCost: 6000,
+  labyrinthAppeal: 6, // how much a visitor wants to go (beside an enclosure's appeal), once per visit
+  labyrinthSatisfaction: 0.25, // + satisfaction once out of it
+  labyrinthDetour: 0.3, // chance of a wrong turn down each side way on the way through
   decorationRadius: 3,
   // decorations inside an enclosure (src/config/decor.js), each one up to decorMaxCount:
   decorHappiness: 5, // + happiness points for its monsters

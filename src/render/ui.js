@@ -12,26 +12,28 @@ import { capacity, canBreed } from '../sim/breeding.js';
 import { ROTATABLE_BUILDINGS } from '../sim/build.js';
 import { lecternEnclosure, lecternSpecies } from '../sim/lectern.js';
 import { platformEnclosure, showState, showIssue } from '../sim/feeding.js';
+import { inLabyrinth } from '../sim/labyrinth.js';
 import { eraseGame } from '../save/storage.js';
 import { geometryOf, rideProfile } from '../sim/zipline.js';
 
 const TOOLS = [
   { type: 'select', label: 'tool.select', icon: 'visitor-0' },
   { type: 'path', label: 'tool.path', icon: 'tile-path', price: () => t('tool.perTile', { n: BALANCE.pathCost }) },
-  { type: 'bridge', label: 'tool.bridge', icon: 'tile-path', price: () => t('tool.perTile', { n: BALANCE.bridgeCostPerTile }) },
   { type: 'enclosure', label: 'tool.enclosure', icon: 'tile-forest', price: () => t('tool.perTile', { n: BALANCE.enclosureCostPerTile }) },
   { type: 'decoration', label: 'tool.decoration', icon: 'decoration', price: () => t('tool.from', { n: 100 }) },
   { type: 'furniture', label: 'tool.furniture', icon: 'furniture', price: () => t('tool.from', { n: BALANCE.decorationCost }) },
   { type: 'snack', label: 'tool.snack', icon: 'snack', price: () => t('tool.price', { n: BALANCE.snackCost }) },
   { type: 'souvenir', label: 'tool.souvenir', icon: 'souvenir', price: () => t('tool.price', { n: BALANCE.souvenirCost }) },
+  { type: 'activity', label: 'tool.activity', icon: 'activity', price: () => t('tool.from', { n: BALANCE.feedingShowCost }) },
   { type: 'parking', label: 'tool.parking', icon: 'parking', price: () => t('tool.price', { n: BALANCE.parkingCost }) },
   { type: 'staff', label: 'staff.title', icon: 'keeper' },
   { type: 'demolish', label: 'tool.demolish', icon: null },
 ];
 
 // The Furniture menu: the garden decorations (one look each: src/render3d/park-scene.js GARDEN) and the cash
-// machine; the Snack menu: its two stands.
-const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm', 'lectern', 'feedingPlatform', 'zipline'];
+// machine; the Snack menu: its two stands; the Activities menu: the kraken feeding platform and the labyrinth.
+const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm', 'lectern'];
+const ACTIVITIES = ['feedingPlatform', 'labyrinth', 'zipline'];
 const SNACKS = ['waffles', 'grill'];
 
 const NEW_GAME_CONFIRM_MS = 3000;
@@ -75,7 +77,7 @@ class UI {
       <div id="toolbar" class="card"></div>
       <div id="hint" class="card" style="display:none"></div>
       <button id="rotate" class="card" style="display:none" title="R">↻ ${esc(t('tool.rotate'))}</button>
-      <button id="underground" class="card" style="display:none" title="U">⇩ ${esc(t('tool.tunnel'))}</button>
+      <div id="pathmenu" class="card"></div>
       <div id="help" class="card">${esc(t('hud.help'))}</div>
       ${testMode ? `<div id="testbadge" class="card" title="${esc(t('test.help'))}">${esc(t('test.badge'))}</div>` : ''}`;
     this.el = (id) => this.root.querySelector(`#${id}`);
@@ -86,8 +88,8 @@ class UI {
     this.el('decors').addEventListener('pointerdown', (e) => this.onDecor(e));
     this.el('shop').addEventListener('pointerdown', (e) => this.onShop(e));
     this.el('rotate').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.rotateTool(); });
-    this.el('underground').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.toggleUnderground(); });
-    for (const id of ['hud', 'panel', 'toolbar', 'habitats', 'decors', 'shop', 'objectives']) {
+    this.el('pathmenu').addEventListener('pointerdown', (e) => this.onPathMenu(e));
+    for (const id of ['hud', 'panel', 'toolbar', 'habitats', 'decors', 'shop', 'objectives', 'pathmenu']) {
       this.el(id).addEventListener('wheel', (e) => e.stopPropagation());
     }
   }
@@ -151,11 +153,13 @@ class UI {
     if (this.scene) this.scene.setTool(tool);
     const DECOR_TOOLS = ['pickDecor', 'decor', 'shelter'];
     let active = tool.type === 'enclosure' || tool.type === 'pickHabitat' ? 'enclosure' : tool.type;
+    if (['pickPath', 'bridge'].includes(tool.type)) active = 'path';
     if (DECOR_TOOLS.includes(tool.type)) active = 'decoration';
-    if (['pickFurniture', 'decoration', 'atm', 'lectern', 'feedingPlatform', 'zipline'].includes(tool.type)) active = 'furniture';
+    if (['pickFurniture', 'decoration', 'atm', 'lectern'].includes(tool.type)) active = 'furniture';
     if (tool.type === 'pickSnack') active = 'snack';
-    // the Furniture and Snack menus (they close once something is chosen, like the decorations)
-    const shop = tool.type === 'pickFurniture' || tool.type === 'pickSnack';
+    if (['pickActivity', 'feedingPlatform', 'labyrinth', 'zipline'].includes(tool.type)) active = 'activity';
+    // the Furniture, Snack and Activities menus (they close once something is chosen, like the decorations)
+    const shop = tool.type === 'pickFurniture' || tool.type === 'pickSnack' || tool.type === 'pickActivity';
     this.el('shop').classList.toggle('open', shop);
     if (shop) this.renderShop();
     // the picker closes once a decoration is chosen, so it does not hide the map while placing it
@@ -176,19 +180,52 @@ class UI {
     if (tool.type === 'lectern') hint = t('lectern.hint');
     if (tool.type === 'feedingPlatform') hint = t('feeding.hint');
     if (tool.type === 'zipline') hint = t('zipline.hintStart');
+    if (tool.type === 'labyrinth') hint = t('labyrinth.hint');
     if (tool.type === 'snack' && tool.look) hint = t('furniture.hint', { name: t(`snack.${tool.look}`) });
     if (tool.type === 'decor') hint = t('decor.hint', { habitat: t(`habitat.${tool.habitat}`).toLowerCase(), name: t(`decor.${tool.decor}`) });
     if (tool.type === 'snack' && tool.variant) hint = t('stand.hint', { name: t(`stand.${tool.variant}`) });
-    // what is being placed can be turned (R or this button)
-    this.el('rotate').style.display = this.scene?.constructor.ROTATABLE?.has(tool.type) ? 'block' : 'none';
-    // the path tool digs tunnels under the basins in its underground mode (U or this button)
-    this.el('underground').style.display = tool.type === 'path' ? 'block' : 'none';
-    this.el('underground').classList.toggle('active', tool.type === 'path' && !!tool.under);
+    // what is being placed can be turned: by dragging from where it goes toward where it should face, or R, or
+    // this button
+    const turns = !!this.scene?.constructor.ROTATABLE?.has(tool.type);
+    this.el('rotate').style.display = turns ? 'block' : 'none';
+    if (turns) hint = hint ? `${hint} · ${t('tool.dragToTurn')}` : t('tool.dragToTurn');
+    // the Path button's little menu (path, bridge, tunnel), open just above it while choosing
+    this.renderPathMenu(tool.type === 'pickPath');
     if (tool.type === 'path' && tool.under) hint = t('tool.tunnelHint');
     this.hint(hint);
   }
 
-  // The path tool's underground mode on or off (U or the "Souterrain" button); false when the tool is not the path.
+  // The little menu over the Path button: a path, a bridge over an enclosure, a tunnel under a basin (src/sim/bridge.js,
+  // src/sim/tunnel.js), each with its price per tile. `open`: shown (just above the button) or not.
+  renderPathMenu(open) {
+    const menu = this.el('pathmenu');
+    menu.classList.toggle('open', open);
+    if (!open) return;
+    const items = [
+      ['path', 'tile-path', t('tool.path'), BALANCE.pathCost, t('path.pathHelp')],
+      ['bridge', 'bridge', t('tool.bridge'), BALANCE.bridgeCostPerTile, t('tool.bridgeHint')],
+      ['tunnel', 'tunnel', t('path.tunnel'), BALANCE.tunnelCostPerTile, t('tool.tunnelHint')],
+    ];
+    menu.innerHTML = items.map(([k, icon, name, n, help]) => `
+      <button data-way="${k}" title="${esc(help)}"><img src="${this.img(icon)}" height="30"><small>${esc(name)}</small><small class="price">${esc(t('tool.perTile', { n }))}</small></button>`).join('');
+    // just above the Path button
+    const btn = this.el('toolbar').querySelector('button[data-tool="path"]');
+    if (btn) {
+      const r = btn.getBoundingClientRect(), root = this.root.getBoundingClientRect();
+      menu.style.left = `${r.left + r.width / 2 - root.left}px`;
+      menu.style.bottom = `${root.bottom - r.top + 14}px`;
+    }
+  }
+
+  onPathMenu(e) {
+    const btn = e.target.closest('button[data-way]');
+    if (!btn) return;
+    e.stopPropagation();
+    const way = btn.dataset.way;
+    this.setTool(way === 'tunnel' ? { type: 'path', under: true } : { type: way });
+  }
+
+  // The path tool's underground mode on or off (U, or Tunnel in the Path menu); false when the tool is not the path.
   toggleUnderground() {
     if (this.tool?.type !== 'path') return false;
     this.setTool({ ...this.tool, under: !this.tool.under });
@@ -212,27 +249,37 @@ class UI {
       this.select(this.selection?.kind === 'staff' ? null : { kind: 'staff' });
       return;
     }
-    if (type === 'enclosure') this.setTool({ type: 'pickHabitat' });
+    if (type === 'path') this.setTool({ type: this.tool?.type === 'pickPath' ? 'select' : 'pickPath' });
+    else if (type === 'enclosure') this.setTool({ type: 'pickHabitat' });
     else if (type === 'decoration') this.setTool({ type: 'pickDecor' });
     else if (type === 'furniture') this.setTool({ type: 'pickFurniture' });
     else if (type === 'snack') this.setTool({ type: 'pickSnack' });
+    else if (type === 'activity') this.setTool({ type: 'pickActivity' });
     else this.setTool({ type });
   }
 
-  // The Furniture or Snack menu: what can be placed, with a picture of its 3D model (a drawing until ready).
+  // The Furniture, Snack or Activities menu: what can be placed, with a picture of its 3D model (a drawing until ready).
   renderShop() {
-    const snack = this.tool.type === 'pickSnack';
-    const keys = snack ? SNACKS : FURNITURE;
+    const snack = this.tool.type === 'pickSnack', activity = this.tool.type === 'pickActivity';
+    const keys = snack ? SNACKS : activity ? ACTIVITIES : FURNITURE;
     this.shopMissing = false;
+    const PRICES = { atm: BALANCE.atmCost, lectern: BALANCE.lecternCost, feedingPlatform: BALANCE.feedingShowCost, labyrinth: BALANCE.labyrinthCost, zipline: BALANCE.ziplineCost };
+    const HELP = {
+      atm: () => t('atm.effect', { n: Math.round((BALANCE.atmSpendBonus - 1) * 100) }),
+      lectern: () => t('lectern.help'), feedingPlatform: () => t('feeding.help'), labyrinth: () => t('labyrinth.help'),
+      zipline: () => t('zipline.help'),
+    };
     const item = (k) => {
       const pic = this.view3d?.thingPortrait(k);
       if (!pic) this.shopMissing = true;
-      const name = snack ? t(`snack.${k}`) : t(`furniture.${k}`);
-      const price = snack ? BALANCE.snackCost : k === 'atm' ? BALANCE.atmCost : k === 'lectern' ? BALANCE.lecternCost : k === 'feedingPlatform' ? BALANCE.feedingShowCost : k === 'zipline' ? BALANCE.ziplineCost : BALANCE.decorationCost;
-      const help = snack ? t('snack.help') : k === 'atm' ? t('atm.effect', { n: Math.round((BALANCE.atmSpendBonus - 1) * 100) }) : k === 'lectern' ? t('lectern.help') : k === 'feedingPlatform' ? t('feeding.help') : k === 'zipline' ? t('zipline.help') : t('decor.gardenHelp');
-      return `<button data-thing="${k}" title="${esc(help)}"><img src="${pic ?? this.img(snack ? 'snack' : k === 'atm' ? 'atm' : 'decoration')}"><small>${esc(name)}</small><small class="price">${esc(t('tool.price', { n: price }))}</small></button>`;
+      const name = snack ? t(`snack.${k}`) : activity ? t(`activity.${k}`) : t(`furniture.${k}`);
+      const price = snack ? BALANCE.snackCost : PRICES[k] ?? BALANCE.decorationCost;
+      const help = snack ? t('snack.help') : HELP[k]?.() ?? t('decor.gardenHelp');
+      const fallback = snack ? 'snack' : activity ? 'activity' : k === 'atm' ? 'atm' : 'decoration';
+      return `<button data-thing="${k}" title="${esc(help)}"><img src="${pic ?? this.img(fallback)}"><small>${esc(name)}</small><small class="price">${esc(t('tool.price', { n: price }))}</small></button>`;
     };
-    const html = `<h4>${esc(t(snack ? 'snack.title' : 'furniture.title'))}</h4><div class="items">${keys.map(item).join('')}</div>`;
+    const title = snack ? 'snack.title' : activity ? 'activity.title' : 'furniture.title';
+    const html = `<h4>${esc(t(title))}</h4><div class="items">${keys.map(item).join('')}</div>`;
     if (this.el('shop').innerHTML !== html) this.el('shop').innerHTML = html;
   }
 
@@ -242,10 +289,7 @@ class UI {
     const k = btn.dataset.thing;
     // a snack: one of the stands of src/config/stands.js (its vendor, its fire), picked by its look
     if (SNACKS.includes(k)) this.setTool({ type: 'snack', look: k, variant: standOf({ look: k }).id });
-    else if (k === 'atm') this.setTool({ type: 'atm' });
-    else if (k === 'lectern') this.setTool({ type: 'lectern' });
-    else if (k === 'feedingPlatform') this.setTool({ type: 'feedingPlatform' });
-    else if (k === 'zipline') this.setTool({ type: 'zipline' });
+    else if (['atm', 'lectern', 'feedingPlatform', 'labyrinth', 'zipline'].includes(k)) this.setTool({ type: k });
     else this.setTool({ type: 'decoration', look: k });
   }
 
@@ -549,6 +593,15 @@ class UI {
     }
     if (sel.kind === 'building' && sel.type === 'lectern') return this.lecternCard(sel, close);
     if (sel.kind === 'building' && sel.type === 'feedingPlatform') return this.feedingCard(sel, close);
+    if (sel.kind === 'building' && sel.type === 'labyrinth') {
+      // the minotaur's labyrinth (src/sim/labyrinth.js): who is in it, who has been through it
+      const b = w.builder.buildings.get(sel.id);
+      const inside = b ? inLabyrinth(w.visitors, b).length : 0;
+      return `${close}<h3><img class="portrait" src="${this.view3d?.thingPortrait('labyrinth') ?? this.img('activity')}">${esc(t('building.labyrinth'))}</h3>
+        <div class="row">${esc(t('labyrinth.inside', { n: inside }))}</div>
+        <div class="row">${esc(t('labyrinth.done', { n: b?.visitorsDone ?? 0 }))}</div>
+        <div class="row muted">${esc(t('labyrinth.minotaur'))}</div>`;
+    }
     if (sel.kind === 'building' && sel.type === 'snack') {
       const b = w.builder.buildings.get(sel.id);
       const stand = b ? standOf(b) : null;

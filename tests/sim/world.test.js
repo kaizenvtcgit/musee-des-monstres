@@ -21,8 +21,10 @@ describe('createInitialWorld', () => {
     const ms = [...w.monsters.values()];
     expect(ms).toHaveLength(1);
     expect(ms[0]).toMatchObject({ speciesId: 'golem', state: 'enclosed' });
-    expect(w.grid.isPath(20, 39)).toBe(true);
-    expect(w.grid.isPath(20, 34)).toBe(true);
+    const { tx, ty } = w.entrance; // the middle of the park's south edge
+    expect({ tx, ty }).toEqual({ tx: w.grid.w / 2, ty: w.grid.h - 1 });
+    expect(w.grid.isPath(tx, ty)).toBe(true);
+    expect(w.grid.isPath(tx, ty - 5)).toBe(true);
     const types = [...w.builder.buildings.values()].map((b) => b.type).sort();
     expect(types).toEqual(['expeditionBase', 'hatchery']);
     for (const b of w.builder.buildings.values()) expect(w.builder.touchesPath(b.id)).toBe(true);
@@ -109,8 +111,9 @@ describe('World.tick', () => {
 
   it('review #1: the entrance tile cannot be demolished', () => {
     const w = createInitialWorld();
-    expect(w.builder.demolish(20, 39)).toEqual({ ok: false, reason: 'notDemolishable' });
-    expect(w.grid.isPath(20, 39)).toBe(true);
+    const { tx, ty } = w.entrance;
+    expect(w.builder.demolish(tx, ty)).toEqual({ ok: false, reason: 'notDemolishable' });
+    expect(w.grid.isPath(tx, ty)).toBe(true);
   });
 
   it('review #2: a caught monster with no enclosure is never lost, even if the hatchery is full', () => {
