@@ -23,9 +23,10 @@ export function createTrain(id, station, price) {
     queue: [],
     // the rame (src/sim/train-run.js): at the quay, its front axle on STATION.stopS
     run: { phase: 'idle', s: STATION.stopS, speed: 0, t: 0, passengers: [], doorsOpen: 0 },
-    driver: { state: 'home', t: 0, x: 0, y: 0 },
+    driver: { state: 'home', t: 0, x: 0, y: 0, horn: 0 },
     stats: [],
     status: 'incomplete',
+    alert: false, // an escaped monster near it (src/sim/train-run.js): status 'suspended' while in service
     bad: [],
   };
 }
@@ -62,13 +63,28 @@ export function isStraightTile(train, i) {
   return !bendAt(loop[(j - 1 + n) % n], loop[j], loop[(j + 1) % n]);
 }
 
-// { status: 'incomplete' | 'blocked' | 'running', bad: [{ tx, ty, reason }] }. Once the loop is closed its tiles are
-// re-checked with the rules of checkTrace: what was built since (an enclosure on the inside of a bend...) blocks it.
-export function trainStatus(builder, train, monsters) { // eslint-disable-line no-unused-vars
+// { status: 'incomplete' | 'blocked' | 'running' | 'suspended', bad: [{ tx, ty, reason }] }. Once the loop is closed
+// its tiles are re-checked with the rules of checkTrace: what was built since (an enclosure on the inside of a
+// bend...) blocks it. 'suspended': in service, but an escaped monster of `monsters` is near it (dangerTiles); the
+// running of the rame (src/sim/train-run.js) checks that again at every step.
+export function trainStatus(builder, train, monsters) {
   if (!isClosed(train)) return { status: 'incomplete', bad: [] };
   const r = checkTrace(builder.grid, builder, { station: train.station, tiles: [] }, train.tiles);
-  if (r.ok) return { status: 'running', bad: [] };
+  if (r.ok) return { status: monsters && dangerTiles(train, { monsters }).size ? 'suspended' : 'running', bad: [] };
   return { status: 'blocked', bad: [{ tx: r.bad.tx, ty: r.bad.ty, reason: r.reason }] };
+}
+
+// The tiles of the track and of the station ('tx,ty') within trainDangerRadius tiles of an escaped monster of
+// ctx.monsters.
+export function dangerTiles(train, ctx) {
+  const out = new Set();
+  const R = BALANCE.trainDangerRadius;
+  const free = [...(ctx.monsters?.values() ?? [])].filter((m) => m.state === 'escaped' && m.tile);
+  if (!free.length) return out;
+  for (const c of [...stationLayout(train.station).tiles, ...train.tiles]) {
+    if (free.some((m) => Math.hypot(m.tile.tx - c.tx, m.tile.ty - c.ty) <= R)) out.add(`${c.tx},${c.ty}`);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- the passengers

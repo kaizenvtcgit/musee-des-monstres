@@ -7,24 +7,35 @@
 // reaches the curve's length); run.odo: the wheels' odometer (metres, kept modulo one wheel turn).
 //
 // The phases (run.phase, run.t = seconds in the phase):
-//   'idle'       at the quay, doors closed: out of service, or just arrived. In service -> 'doors' (opening).
+//   'idle'       at the quay, doors closed: out of service, or just arrived. In service -> 'doors' (opening). Out of
+//                service with someone aboard or queuing -> 'doors' too (they get off, the queue goes).
 //   'doors'      the doors move toward run.doorsTo at 1 / trainDoorSec. Open -> 'unloading'. Closed -> 'departing'
 //                (horn) when in service, else 'idle'.
 //   'unloading'  the passengers get off, one every trainBoardSec (src/sim/train.js quayStep); once nobody is
 //                aboard -> 'boarding'.
-//   'boarding'   the queue gets on, one every trainBoardSec; readyToDepart -> 'doors' (closing). Out of service, those
-//                aboard get off and the queue goes, then 'doors' (closing).
+//   'boarding'   the queue gets on, one every trainBoardSec; readyToDepart and the driver at the wheel -> 'doors'
+//                (closing). Out of service, those aboard get off and the queue goes, then 'doors' (closing).
 //   'departing'  the driver honks for DRIVER.hornSec, then 'running' (trainDeparted).
 //   'running'    along the loop at targetSpeed; back on stopS -> 'idle' (trainArrived). Out of service, it still
 //                finishes its lap (the builder keeps the track whole while it runs).
 //   'toStation'  an alert: like 'running', without slowing down at the observation points.
-//   'holding'    stopped on the track before an occupied level crossing (horn), back to the phase it came from once
-//                the crossing is free.
+//   'holding'    stopped on the track before an occupied level crossing (horn), or braking at trainAccel on an alert
+//                with a danger tile ahead; back to the phase it came from (run.resume) once free.
 // The doors are open (doorsOpen > 0) only in 'doors', 'unloading' and 'boarding'.
+//
+// The alert (train.status 'suspended', train.alert): an escaped monster near the circuit (dangerTiles), checked at
+// every step while it is in service. No departure; at the quay the doors close (those aboard stay, the queue stays);
+// on the track, 'toStation' when no danger tile is between the rame and the quay, else 'holding'. Each passenger
+// loses trainScare once per alert. Events trainSuspended / trainResumed.
+//
+// The driver (train.driver: state, t = seconds in the state, x, y in tiles, horn = seconds left of Honking_Horn):
+// 'home' -> 'walkingOut' (in service, the rame at the quay) -> 'entering' (DRIVER.enterSec) -> 'driving' ->
+// 'exiting' (DRIVER.exitSec: out of service, the rame at the quay) -> 'walkingIn' -> 'home'. He walks at
+// DRIVER.walkSpeed between the station's door (driverHome) and the locomotive's cab door at the quay (cabDoor).
 import { BALANCE } from '../config/balance.js';
 import { STATION, VEHICLES, RAME, WHEEL_RADIUS, WHEELBASE_LOCO, DRIVER } from './train-model.js';
-import { buildCurve, tileAtS, stationLayout } from './train-track.js';
-import { quayStep, seenStep, alight, releaseQueue, dropGone } from './train.js';
+import { buildCurve, tileAtS, stationLayout, TILE_M as TILE } from './train-track.js';
+import { quayStep, seenStep, alight, releaseQueue, dropGone, dangerTiles } from './train.js';
 
 const ON_TRACK = ['running', 'toStation', 'holding'];
 const CROSSING_STOP_MARGIN = 0.25; // m between the nose and the edge of an occupied crossing, stopped
@@ -230,22 +241,56 @@ export function updateTrains(ctx, dt, events) {
   for (const train of ctx.trains?.values() ?? []) stepTrain(train, ctx, dt, events);
 }
 
+const QUAY_PHASES = ['idle', 'doors', 'unloading', 'boarding'];
+const IN_SERVICE = ['running', 'suspended'];
+const byIdOf = (ctx) => new Map((ctx.visitors ?? []).map((v) => [v.id, v]));
+
+function honk(train, events) {
+  events.push({ type: 'trainHorn', id: train.id });
+  train.driver.horn = DRIVER.hornSec;
+}
+
+// The alert: in service, 'suspended' while dangerTiles is not empty, else 'running'. On its start each passenger
+// loses trainScare (trainSuspended); on its end, trainResumed.
+function checkAlert(train, ctx, events) {
+  const inService = IN_SERVICE.includes(train.status);
+  const alert = inService && dangerTiles(train, ctx).size > 0;
+  if (inService) train.status = alert ? 'suspended' : 'running';
+  if (alert === !!train.alert) return;
+  train.alert = alert;
+  events.push({ type: alert ? 'trainSuspended' : 'trainResumed', id: train.id });
+  if (!alert) return;
+  const byId = byIdOf(ctx);
+  for (const id of train.run.passengers) {
+    const v = byId.get(id);
+    if (v) v.satisfaction = Math.max(0, v.satisfaction - BALANCE.trainScare);
+  }
+}
+
 function stepTrain(train, ctx, dt, events) {
   const run = train.run;
   const shape = shapeOf(train);
   if (!shape) {
     // (no loop: the rame can only be at the quay, the builder keeps the track whole while it runs)
-    if (!['idle', 'doors', 'unloading', 'boarding'].includes(run.phase)) {
+    if (!QUAY_PHASES.includes(run.phase)) {
       setPhase(run, 'idle');
       Object.assign(run, { s: STATION.stopS, speed: 0, doorsOpen: 0, lap: 0 });
     }
   }
   dropGone(train, ctx);
+  checkAlert(train, ctx, events);
+  stepDriver(train, shape, dt);
   run.t += dt;
   const inService = train.status === 'running';
+  const suspended = train.status === 'suspended';
+  // an alert at the quay: the doors close, nobody gets on nor off, no departure
+  if (suspended && (['unloading', 'boarding'].includes(run.phase) || run.phase === 'doors' && run.doorsTo === 1)) doors(run, 0);
+  if (suspended && run.phase === 'departing') setPhase(run, 'idle');
   switch (run.phase) {
     case 'idle':
       if (inService && shape) doors(run, 1);
+      // out of service: those aboard get off and the queue goes (through 'unloading' and 'boarding')
+      else if (!suspended && (run.passengers.length || train.queue.length)) doors(run, 1);
       break;
     case 'doors': {
       const to = run.doorsTo ?? 0;
@@ -253,9 +298,9 @@ function stepTrain(train, ctx, dt, events) {
       run.doorsOpen = to > run.doorsOpen ? Math.min(to, run.doorsOpen + step) : Math.max(to, run.doorsOpen - step);
       if (run.doorsOpen !== to) break;
       if (to === 1) setPhase(run, 'unloading');
-      else if (inService && shape) {
+      else if (inService && shape && train.driver.state === 'driving') {
         setPhase(run, 'departing');
-        events.push({ type: 'trainHorn', id: train.id });
+        honk(train, events);
       } else setPhase(run, 'idle');
       break;
     }
@@ -277,7 +322,7 @@ function stepTrain(train, ctx, dt, events) {
         break;
       }
       quayStep(train, ctx, dt);
-      if (readyToDepart(train, ctx)) doors(run, 0);
+      if (readyToDepart(train, ctx) && train.driver.state === 'driving') doors(run, 0);
       break;
     case 'departing':
       if (run.t >= DRIVER.hornSec) {
@@ -291,22 +336,130 @@ function stepTrain(train, ctx, dt, events) {
   }
 }
 
+// ---------------------------------------------------------------- the driver
+
+// Where the driver goes in and out of the station: the tile inside it next to its access tile.
+export function driverHome(train) {
+  const st = stationLayout(train.station);
+  const c = st.tiles.find((t) => Math.abs(t.tx - st.access.tx) + Math.abs(t.ty - st.access.ty) === 1);
+  return { x: c.tx, y: c.ty };
+}
+
+// The locomotive's cab door (DRIVER.door, on the quay side) of the rame at the quay, in tiles. Its body runs from its
+// rear axle to its front one (consistPose); with no loop, along the quay.
+export function cabDoor(train) {
+  const shape = shapeOf(train);
+  let f, dir;
+  if (shape) {
+    const p = consistPose(shape.curve, STATION.stopS)[0];
+    f = p;
+    dir = p.dir;
+  } else {
+    const q = stationLayout(train.station).quay;
+    dir = Math.atan2(q[1].ty - q[0].ty, q[1].tx - q[0].tx);
+    const u = STATION.stopS / TILE - 0.5; // s = 0 is the entry edge of the first quay tile
+    f = { x: q[0].tx + Math.cos(dir) * u, y: q[0].ty + Math.sin(dir) * u };
+  }
+  // model x: toward the rear; model -z (QUAY_SIDE): to the right of the heading turned back, toward the building
+  const back = DRIVER.door.x / TILE, side = -DRIVER.door.z / TILE;
+  return {
+    x: f.x - Math.cos(dir) * back + Math.sin(dir) * side,
+    y: f.y - Math.sin(dir) * back - Math.cos(dir) * side,
+  };
+}
+
+// Moves the driver toward `to` at DRIVER.walkSpeed; true once there.
+function walk(d, to, dt) {
+  const dx = to.x - d.x, dy = to.y - d.y, dist = Math.hypot(dx, dy);
+  const step = (DRIVER.walkSpeed * dt) / TILE;
+  if (dist <= step) {
+    d.x = to.x;
+    d.y = to.y;
+    return true;
+  }
+  d.x += (dx / dist) * step;
+  d.y += (dy / dist) * step;
+  return false;
+}
+
+function setDriver(d, state) {
+  d.state = state;
+  d.t = 0;
+}
+
+function stepDriver(train, shape, dt) {
+  const d = train.driver, run = train.run;
+  d.t += dt;
+  d.horn = Math.max(0, (d.horn ?? 0) - dt);
+  const inService = IN_SERVICE.includes(train.status) && !!shape;
+  const atQuay = QUAY_PHASES.includes(run.phase);
+  switch (d.state) {
+    case 'home':
+      Object.assign(d, driverHome(train));
+      if (train.status === 'running' && shape && atQuay) setDriver(d, 'walkingOut');
+      break;
+    case 'walkingOut':
+      if (!inService) setDriver(d, 'walkingIn');
+      else if (walk(d, cabDoor(train), dt)) setDriver(d, 'entering');
+      break;
+    case 'entering':
+      if (d.t >= DRIVER.enterSec) setDriver(d, 'driving');
+      break;
+    case 'driving':
+      if (!inService && atQuay) setDriver(d, 'exiting');
+      break;
+    case 'exiting':
+      if (d.t >= DRIVER.exitSec) setDriver(d, 'walkingIn');
+      break;
+    case 'walkingIn':
+      if (train.status === 'running' && shape && atQuay) setDriver(d, 'walkingOut');
+      else if (walk(d, driverHome(train), dt)) setDriver(d, 'home');
+      break;
+  }
+}
+
+// ---------------------------------------------------------------- on the track
+
+// On an alert: whether a danger tile of the track lies between the nose and the quay.
+function dangerAhead(train, shape, danger) {
+  if (!danger.size) return false;
+  const L = shape.curve.length;
+  const nose = train.run.s - RAME.nose;
+  const left = lapLeft(train, L);
+  const quay = stationLayout(train.station).quay;
+  return shape.tiles.some((c) => danger.has(`${c.tx},${c.ty}`) && !quay.some((q) => same(q, c)) && meets(nose, left, c.a, c.len, L));
+}
+
 function drive(train, shape, ctx, dt, events) {
   const run = train.run, L = shape.curve.length, a = BALANCE.trainAccel;
+  // the alert: on to the quay ('toStation') when the way is clear, else braking to a stop where it is
+  const suspended = train.status === 'suspended';
+  const hold = suspended && dangerAhead(train, shape, dangerTiles(train, ctx));
+  let mode = run.phase === 'holding' ? run.resume ?? 'running' : run.phase;
+  if (suspended && !hold) mode = 'toStation';
+  else if (!suspended && mode === 'toStation') mode = 'running';
+  if (run.phase === 'holding') run.resume = mode;
+  else if (run.phase !== mode) setPhase(run, mode);
   if (ctx?.builder) seenStep(train, shape.curve, ctx, dt);
   const lim = limits(train, shape, run.s, ctx);
-  run.speed = lim.speed >= run.speed
-    ? Math.min(lim.speed, run.speed + a * dt)
-    : Math.max(lim.speed, run.speed - EMERGENCY_BRAKE * a * dt);
+  if (hold) run.speed = Math.max(0, Math.min(run.speed - a * dt, lim.speed));
+  else {
+    run.speed = lim.speed >= run.speed
+      ? Math.min(lim.speed, run.speed + a * dt)
+      : Math.max(lim.speed, run.speed - EMERGENCY_BRAKE * a * dt);
+  }
   let ds = run.speed * dt;
   // stopped before an occupied crossing (never past the stop)
-  if (lim.stop !== null && ds >= lim.stop - ARRIVE_EPS) {
+  const atCrossing = lim.stop !== null && ds >= lim.stop - ARRIVE_EPS;
+  if (atCrossing) {
     ds = lim.stop;
     run.speed = 0;
+  }
+  if (atCrossing || hold) {
     if (run.phase !== 'holding') {
       run.resume = run.phase;
       setPhase(run, 'holding');
-      events.push({ type: 'trainHorn', id: train.id });
+      if (atCrossing) honk(train, events);
     }
   } else if (run.phase === 'holding') {
     setPhase(run, run.resume ?? 'running');
