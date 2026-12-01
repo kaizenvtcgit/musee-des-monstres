@@ -79,6 +79,28 @@ export const BALANCE = {
   shelterStay: [20, 45], // seconds spent in it
   shelterCooldown: [30, 60], // seconds before going back
   shelterEntranceAppeal: 0.6, // a monster resting at the entrance is still seen, a bit less
+  // the Petit Train (src/sim/train.js, train-track.js)
+  trainStationCost: 4000,
+  trainTrackCost: 25, // per tile
+  trainViewpointCost: 150,
+  trainTicketPrice: 8,
+  trainQueueMax: 12,
+  trainMaxWaitSec: 25,
+  trainBoardSec: 1.2, // per passenger, boarding and getting off
+  trainDoorSec: 1.5,
+  trainSpeed: 3, // m/s
+  trainCurveSpeed: 1.5,
+  trainViewSpeed: 0.7,
+  trainAccel: 0.8, // m/s², accelerating and braking
+  trainCrossingLookAhead: 6, // m
+  trainViewRadius: 3, // tiles
+  trainSeenMinSec: 2,
+  trainSatisfaction: 0.5,
+  trainSeenCap: 40, // the total seen that gives the whole satisfaction
+  trainBoredomPerSec: 0.004,
+  trainDangerRadius: 4, // tiles
+  trainScare: 0.15,
+  trainStatsKept: 5, // last tours shown
   maxSubstepSec: 0.1,
   breedTimeSec: 180,
   breedMinHappiness: 70,

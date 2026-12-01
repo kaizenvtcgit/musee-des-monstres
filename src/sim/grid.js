@@ -2,7 +2,7 @@ export class Grid {
   constructor(w, h) {
     this.w = w;
     this.h = h;
-    this.tiles = Array.from({ length: w * h }, () => ({ ground: 'grass', occupant: null, bridge: null, stair: null, tunnel: null, ramp: null, axis: null, platform: null, door: null, staff: false }));
+    this.tiles = Array.from({ length: w * h }, () => ({ ground: 'grass', occupant: null, bridge: null, stair: null, tunnel: null, ramp: null, axis: null, platform: null, door: null, staff: false, track: null }));
     this.version = 0; // bumped on every change, lets the renderer redraw lazily
   }
 
@@ -67,6 +67,13 @@ export class Grid {
     this.version++;
   }
 
+  // The Petit Train's track (the circuit's id, or null) on this tile: it stays a grass tile, or a path tile (a level
+  // crossing, walked over by the visitors; src/sim/train.js).
+  setTrack(tx, ty, id) {
+    this.getTile(tx, ty).track = id;
+    this.version++;
+  }
+
   // Whether someone may step from one tile to its neighbour as far as bridges and tunnels go: onto or off a
   // deck only from its own deck or its stairs (never through its railing, never from one bridge to another),
   // into or out of a tube only from its own tube or its ramps. Stairs and ramps (their `axis`) are walked only
@@ -101,7 +108,8 @@ export class Grid {
     return !!t && !!t.tunnel;
   }
 
-  // Where people walk: a path tile with nothing on it, a bridge, a tunnel or a feeding platform.
+  // Where people walk: a path tile with nothing on it (a level crossing of the train's track too), a bridge, a tunnel
+  // or a feeding platform.
   isWalkable(tx, ty) {
     const t = this.getTile(tx, ty);
     return !!t && (!!t.bridge || !!t.tunnel || (!!t.platform && !t.staff) || (t.ground === 'path' && t.occupant === null));
@@ -109,7 +117,7 @@ export class Grid {
 
   isFree(tx, ty) {
     const t = this.getTile(tx, ty);
-    return !!t && t.ground === 'grass' && t.occupant === null;
+    return !!t && t.ground === 'grass' && t.occupant === null && !t.track;
   }
 
   isPath(tx, ty) {

@@ -9,6 +9,8 @@ import { lecternSpotOk } from './lectern.js';
 import { PATH_FURNITURE, pathSpotOk, pathFacing, pathFurnitureAt } from './pathfurniture.js';
 import { checkPlatform, autoPlatformRot, markPlatform, layoutOf, underPontoon } from './feeding.js';
 import { checkZipline, markZipline } from './zipline.js';
+import { createTrain, markTrain, atQuay, circuitTiles, isStraightTile, trainStatus } from './train.js';
+import { stationLayout, checkTrace, isClosed } from './train-track.js';
 
 const BUILDING_DEFS = {
   decoration: { size: 1, price: BALANCE.decorationCost },
@@ -66,6 +68,10 @@ export class Builder {
     // The Dragon's ziplines (src/sim/zipline.js): id -> { id, start, end, sections, groundStart, groundEnd, sagRatio,
     // slope, towerTiles, platformTiles, price }. Their tiles are taken (occupant: the zipline's id).
     this.ziplines = new Map();
+    // The Petit Train (src/sim/train.js): id -> the circuit { id, station, tiles, viewpoints, status, bad, ... }. One
+    // station in V1. Its station is a building-like entity (its tiles' occupant is its id), its track tiles carry
+    // `track`.
+    this.trains = new Map();
     // Optional: the altitude of the ground at (x, y) in tiles (none: the map is flat, at altitude 0).
     this.terrainAt = null;
   }
@@ -96,6 +102,112 @@ export class Builder {
     this.ziplines.delete(id);
     this.wallet.earn(z.price * BALANCE.demolishRefund);
     return { ok: true, id };
+  }
+
+  // ---------------------------------------------------------------- the Petit Train
+
+  // The circuit whose station or track is on this tile, or null.
+  trainAt(tx, ty) {
+    const t = this.grid.getTile(tx, ty);
+    if (!t) return null;
+    return this.trains.get(t.track) ?? this.trains.get(t.occupant) ?? null;
+  }
+
+  // Recomputes the status of every circuit (after anything that can block or free it).
+  refreshTrains(monsters = null) {
+    for (const train of this.trains.values()) {
+      const r = trainStatus(this, train, monsters);
+      train.status = r.status;
+      train.bad = r.bad;
+    }
+  }
+
+  // Whether a circuit that is running (its rame off the quay) needs one of the tiles of this rectangle: its track or
+  // the inside corner of one of its bends.
+  #trackBusy(x0, y0, x1, y1) {
+    for (const train of this.trains.values()) {
+      if (atQuay(train)) continue;
+      if (circuitTiles(train).some((c) => c.tx >= x0 && c.tx <= x1 && c.ty >= y0 && c.ty <= y1)) return true;
+    }
+    return false;
+  }
+
+  // The station of the Petit Train, its anchor on (tx, ty), turned by `rot` quarter turns (src/sim/train-track.js
+  // stationLayout). One only; its access tile (the one in front of the building) must be a path.
+  placeStation(tx, ty, rot = 0) {
+    if (this.trains.size) return fail('hasStation');
+    rot = turns(rot ?? 0);
+    const st = stationLayout({ x0: tx, y0: ty, rot });
+    if (st.tiles.some((c) => !this.grid.inBounds(c.tx, c.ty))) return fail('outOfBounds');
+    if (st.tiles.some((c) => !this.grid.isFree(c.tx, c.ty) || this.isBlocked(c.tx, c.ty) || this.isStairFoot(c.tx, c.ty))) return fail('occupied');
+    const a = st.access;
+    const at = this.grid.getTile(a.tx, a.ty);
+    if (!this.grid.isPath(a.tx, a.ty) || at.occupant !== null || at.axis) return fail('stationNoPath');
+    const price = BALANCE.trainStationCost;
+    if (!this.wallet.spend(price)) return fail('noMoney');
+    const id = `train${this.nextId++}`;
+    const train = createTrain(id, { x0: tx, y0: ty, rot }, price);
+    this.trains.set(id, train);
+    markTrain(this.grid, train);
+    this.refreshTrains();
+    return { ok: true, id };
+  }
+
+  // Lays the track from its free end (checkTrace): each new tile is paid. The first tile of the trace is the end
+  // already laid, and is not paid again (with nothing laid, the trace starts at the station's exit).
+  extendTrack(id, trace) {
+    const train = this.trains.get(id);
+    if (!train) return fail('nothing');
+    if (isClosed(train)) return fail('trackClosed');
+    const r = checkTrace(this.grid, this, train, trace);
+    if (!r.ok) return { ok: false, reason: r.reason, bad: r.bad };
+    const last = train.tiles[train.tiles.length - 1];
+    const add = last && trace.length && trace[0].tx === last.tx && trace[0].ty === last.ty ? trace.slice(1) : trace;
+    if (!add.length) return fail('nothing');
+    const price = add.length * BALANCE.trainTrackCost;
+    if (!this.wallet.spend(price)) return fail('noMoney');
+    train.tiles.push(...add.map((c) => ({ tx: c.tx, ty: c.ty })));
+    markTrain(this.grid, train);
+    this.refreshTrains();
+    return { ok: true, id, added: add.length };
+  }
+
+  // An observation point on a straight tile of the track, against an enclosure.
+  placeViewpoint(tx, ty) {
+    const train = this.trainAt(tx, ty);
+    const i = train ? train.tiles.findIndex((c) => c.tx === tx && c.ty === ty) : -1;
+    if (i < 0) return fail('viewpointNoTrack');
+    if (train.viewpoints.some((v) => v.tx === tx && v.ty === ty)) return fail('occupied');
+    if (!isStraightTile(train, i)) return fail('viewpointNotStraight');
+    const beside = this.grid.neighbors4(tx, ty).some((n) => [...this.enclosures.values()].some((e) => containsTile(e, n.tx, n.ty)));
+    if (!beside) return fail('viewpointNoEnclosure');
+    if (!atQuay(train)) return fail('trackBusy');
+    const price = BALANCE.trainViewpointCost;
+    if (!this.wallet.spend(price)) return fail('noMoney');
+    train.viewpoints.push({ tx, ty, price });
+    this.grid.version++;
+    return { ok: true, id: train.id };
+  }
+
+  // Takes the whole circuit down (station, track and observation points), paid back like a building.
+  removeTrain(id) {
+    const train = this.trains.get(id);
+    if (!train) return fail('nothing');
+    markTrain(this.grid, train, false);
+    this.trains.delete(id);
+    const paid = train.price + train.tiles.length * BALANCE.trainTrackCost + train.viewpoints.reduce((n, v) => n + v.price, 0);
+    this.wallet.earn(paid * BALANCE.demolishRefund);
+    return { ok: true, id };
+  }
+
+  // Takes up the track from tile `i` to its end (what follows would hang loose), with the points standing on it.
+  #cutTrack(train, i) {
+    const gone = train.tiles.splice(i);
+    for (const c of gone) this.grid.setTrack(c.tx, c.ty, null);
+    const lost = train.viewpoints.filter((v) => gone.some((c) => c.tx === v.tx && c.ty === v.ty));
+    train.viewpoints = train.viewpoints.filter((v) => !lost.includes(v));
+    this.wallet.earn((gone.length * BALANCE.trainTrackCost + lost.reduce((n, v) => n + v.price, 0)) * BALANCE.demolishRefund);
+    this.refreshTrains();
   }
 
   // A kraken feeding platform anchored on (tx, ty) (src/sim/feeding.js); without `rot`, the way that fits.
@@ -212,9 +324,14 @@ export class Builder {
 
   placePath(tx, ty) {
     if (!this.grid.inBounds(tx, ty)) return fail('outOfBounds');
-    if (!this.grid.isFree(tx, ty)) return fail('occupied');
+    // a path over the track of the train is a level crossing: the tile keeps its track
+    const t = this.grid.getTile(tx, ty);
+    const crossing = t.ground === 'grass' && t.occupant === null && !!t.track;
+    if (!crossing && !this.grid.isFree(tx, ty)) return fail('occupied');
+    if (!crossing && this.#trackBusy(tx, ty, tx, ty)) return fail('trackBusy');
     if (!this.wallet.spend(BALANCE.pathCost)) return fail('noMoney');
     this.grid.setGround(tx, ty, 'path');
+    this.refreshTrains();
     return { ok: true };
   }
 
@@ -223,6 +340,7 @@ export class Builder {
     const y0 = Math.min(ay, by), y1 = Math.max(ay, by);
     if (!this.grid.inBounds(x0, y0) || !this.grid.inBounds(x1, y1)) return fail('outOfBounds');
     if (x1 - x0 < 1 || y1 - y0 < 1) return fail('tooSmall');
+    if (this.#trackBusy(x0, y0, x1, y1)) return fail('trackBusy');
     if (!this.#rectFree(x0, y0, x1, y1)) return fail('occupied');
     const area = (x1 - x0 + 1) * (y1 - y0 + 1);
     const price = enclosurePrice(ax, ay, bx, by);
@@ -233,6 +351,7 @@ export class Builder {
     };
     this.enclosures.set(id, e);
     this.#fillRect(x0, y0, x1, y1, id);
+    this.refreshTrains();
     // enclosures of the same habitat sharing a side with it become one enclosure (the oldest keeps its id)
     const touching = this.#sameHabitatNeighbours(e);
     if (!touching.length) return { ok: true, id };
@@ -285,6 +404,7 @@ export class Builder {
     if (!def || !tile) return fail('outOfBounds');
     const e = tile.occupant && this.enclosures.get(tile.occupant);
     if (!e) return fail('notInEnclosure');
+    if (this.#trackBusy(tx, ty, tx, ty)) return fail('trackBusy');
     if (e.habitat !== def.habitat) return fail('wrongDecorHabitat');
     e.decor ??= [];
     if (e.decor.some((d) => d.tx === tx && d.ty === ty) || this.shelterAt(tx, ty) || underPontoon(this, tx, ty)) return fail('occupied');
@@ -345,13 +465,16 @@ export class Builder {
     const x1 = tx + def.size - 1, y1 = ty + def.size - 1;
     if (!this.grid.inBounds(tx, ty) || !this.grid.inBounds(x1, y1)) return fail('outOfBounds');
     // the cash machine or a lectern on a path: at the edge of the tile, which stays a path (src/sim/pathfurniture.js)
+    if (this.#trackBusy(tx, ty, x1, y1)) return fail('trackBusy');
     if (PATH_FURNITURE.has(type) && this.grid.isPath(tx, ty)) {
+      if (this.grid.getTile(tx, ty).track) return fail('occupied');
       if (!pathSpotOk(this, type, tx, ty)) return fail(type === 'lectern' && !pathFurnitureAt(this, tx, ty) ? 'lecternPlace' : 'occupied');
       if (!this.wallet.spend(opts.free ? 0 : def.price)) return fail('noMoney');
       const id = `${type}${this.nextId++}`;
       const rot = opts.rot != null ? turns(opts.rot) : pathFacing(this, type, tx, ty);
       this.buildings.set(id, { id, type, x0: tx, y0: ty, x1: tx, y1: ty, price: opts.free ? 0 : def.price, fixed: false, onPath: true, rot });
       this.grid.version++; // drawn
+      this.refreshTrains();
       return { ok: true, id };
     }
     if (!this.#rectFree(tx, ty, x1, y1)) return fail('occupied');
@@ -366,6 +489,7 @@ export class Builder {
     if (opts.look) b.look = opts.look;
     this.buildings.set(id, b);
     this.#fillRect(tx, ty, x1, y1, id);
+    this.refreshTrains();
     return { ok: true, id };
   }
 
@@ -381,9 +505,24 @@ export class Builder {
   }
 
   demolish(tx, ty) {
+    const r = this.#demolish(tx, ty);
+    if (r.ok && this.trains.size) this.refreshTrains(); // (an enclosure or a building that blocked the circuit may be gone)
+    return r;
+  }
+
+  #demolish(tx, ty) {
     const tile = this.grid.getTile(tx, ty);
     if (!tile) return fail('outOfBounds');
     const id = tile.occupant;
+    // the Petit Train: its station takes everything with it, a track tile goes before the path under it; only with
+    // the rame at the quay
+    const train = this.trainAt(tx, ty);
+    if (train) {
+      if (!atQuay(train)) return fail('trackBusy');
+      if (tile.occupant === train.id) return this.removeTrain(train.id);
+      this.#cutTrack(train, train.tiles.findIndex((c) => c.tx === tx && c.ty === ty));
+      return { ok: true, id: train.id };
+    }
     // a bridge goes first (its deck or one of its stairs), before what is under it
     const bridge = this.bridgeAt(tx, ty);
     if (bridge) {
