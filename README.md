@@ -32,6 +32,7 @@ Puis ouvre l'adresse affichée (http://localhost:5180).
 | `node scripts/3d/atm-to-glb.cjs` | Refait le distributeur de billets (`src/assets/3d/atm.glb.json`) à partir de `models/parking/` (détails en tête du script) |
 | `node scripts/3d/feeding-to-glb.mjs` | Réunit les six modèles de la plateforme de nourrissage du kraken (`models/feeding/`) en un `.glb`, puis `src/assets/3d/feeding.glb.json` (détails en tête du script) |
 | `node scripts/3d/cars-to-glb.cjs` | Refait les voitures du parking (`src/assets/3d/cars.glb.json`) à partir de `models/cars/*.fbx` (détails en tête du script) |
+| `node scripts/3d/measure-train.mjs` | Mesure les trois modèles du petit train (`src/assets/3d/train*.glb.json`, allégés depuis `models/train/` avec `gltf-transform optimize` sans aplatir ni fusionner les nœuds) et affiche les valeurs de `src/sim/train-model.js` |
 
 ## Comment jouer
 
