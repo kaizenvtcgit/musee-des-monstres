@@ -7,6 +7,7 @@ import { walkStraight, doorOf } from './parking.js';
 import { readsLectern } from './lectern.js';
 import { pathFurnitureAt } from './pathfurniture.js';
 import { showCalled, showLeft, goToShow, leaveShow } from './feeding.js';
+import { crossingBusy } from './train-run.js';
 
 // tiles / s (2.5 m per tile in the 3D view): a brisk walk, 1.5 m/s, and a run, 3.4 m/s, matching the stride of
 // their walk and run animations (ANIM_FPS.person, src/render/sprites.js), so their feet do not slide
@@ -277,6 +278,8 @@ function move(v, ctx, dt) {
     }
     const next = v.path[0];
     const atTile = v.pos.x === v.tile.tx && v.pos.y === v.tile.ty;
+    // a level crossing the Petit Train is engaged on: wait here, keeping the path (unless standing on one already)
+    if (atTile && crossingBusy(ctx, next.tx, next.ty) && !crossingBusy(ctx, v.tile.tx, v.tile.ty)) return;
     if (atTile && !canEnter(v, ctx, next)) {
       v.path = null; // re-plan next update
       return;

@@ -1,9 +1,11 @@
 // The Petit Train: the circuit as an entity of the builder (builder.trains, built in src/sim/build.js): a station, its
 // track (checked tile by tile, src/sim/train-track.js) and its observation points. This is the building part; the
-// running of the rame is added to this file by the later tasks.
+// running of the rame is in src/sim/train-run.js (re-exported here).
 import { BALANCE } from '../config/balance.js';
-import { SEATS_TOTAL } from './train-model.js';
+import { SEATS_TOTAL, STATION } from './train-model.js';
 import { stationLayout, bendAt, checkTrace, isClosed } from './train-track.js';
+
+export { updateTrains, targetSpeed, consistPose, crossingBusy, readyToDepart } from './train-run.js';
 
 // The circuit of a station placed at { x0, y0, rot }; `price` is what the station cost.
 export function createTrain(id, station, price) {
@@ -16,7 +18,8 @@ export function createTrain(id, station, price) {
     ticketPrice: BALANCE.trainTicketPrice,
     price,
     queue: [],
-    run: { phase: 'idle', s: 0, speed: 0, t: 0, passengers: [], doorsOpen: 0 },
+    // the rame (src/sim/train-run.js): at the quay, its front axle on STATION.stopS
+    run: { phase: 'idle', s: STATION.stopS, speed: 0, t: 0, passengers: [], doorsOpen: 0 },
     driver: { state: 'home', t: 0, x: 0, y: 0 },
     stats: [],
     status: 'incomplete',

@@ -12,6 +12,7 @@ import { computeReputation } from './reputation.js';
 import { checkObjectives, speciesOwned } from './objectives.js';
 import { sendCar, updateParking, placeParking, demolishParking } from './parking.js';
 import { layoutOf, updateFeedingShows, leaveShow } from './feeding.js';
+import { updateTrains } from './train.js';
 
 const MAX_VISITORS = 150;
 const MIN_SPAWN_INTERVAL = 0.5;
@@ -100,6 +101,7 @@ export class World {
       storeMonster: (m, opts) => this.hatchery.storeMonster(m, opts),
     };
     Object.defineProperty(this.ctx, 'parking', { get: () => this.parking });
+    Object.defineProperty(this.ctx, 'trains', { get: () => this.builder.trains });
   }
 
   // The car park (src/sim/parking.js): placed at column x0, in front of the entrance; pulled down.
@@ -272,6 +274,8 @@ export class World {
     });
     // the feeding shows of the platforms (src/sim/feeding.js): before the visitors, who answer their call
     updateFeedingShows(this.ctx, dt, this.events);
+    // the Petit Train (src/sim/train-run.js): before the visitors, who wait at its level crossings
+    updateTrains(this.ctx, dt, this.events);
     for (const v of this.visitors) updateVisitor(v, this.ctx, dt);
     for (let i = this.visitors.length - 1; i >= 0; i--) {
       const v = this.visitors[i];
