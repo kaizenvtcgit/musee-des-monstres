@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createInitialWorld } from '../../src/sim/world.js';
+import { PARK_W, PARK_H, createInitialWorld } from '../../src/sim/world.js';
 import { serializeWorld, deserializeWorld, SAVE_VERSION } from '../../src/sim/save.js';
 import { createMonster } from '../../src/sim/monsters.js';
 
@@ -136,3 +136,36 @@ describe('save / load bridges', () => {
     expect(loaded.grid.tiles.every((t) => t.bridge === null)).toBe(true);
   });
 });
+
+describe('a game saved when the park was 40 x 40', () => {
+  it('opens in the bigger park, moved to the middle of its south edge, all in it at the same places', () => {
+    const small = createInitialWorld(9, { w: 40, h: 40 });
+    small.wallet.money = 1e6;
+    for (let i = 0; i < 200; i++) small.tick(0.5);
+    const data = JSON.parse(JSON.stringify(serializeWorld(small)));
+    const w = deserializeWorld(data);
+    expect([w.grid.w, w.grid.h]).toEqual([PARK_W, PARK_H]);
+    const dx = PARK_W / 2 - 20, dy = PARK_H - 40;
+    // the entrance path, still at the entrance (the middle of the south edge)
+    expect(w.entrance).toEqual({ tx: 20 + dx, ty: 39 + dy });
+    for (let y = 34; y <= 39; y++) expect(w.grid.isPath(20 + dx, y + dy)).toBe(true);
+    expect(w.grid.isPath(20, 34)).toBe(false); // (where it was: grass now)
+    // the enclosure, its golem, the buildings, the visitors: moved as much
+    const e0 = [...small.builder.enclosures.values()][0], e1 = w.builder.enclosures.get(e0.id);
+    expect([e1.x0, e1.y0, e1.x1, e1.y1]).toEqual([e0.x0 + dx, e0.y0 + dy, e0.x1 + dx, e0.y1 + dy]);
+    expect(w.grid.getTile(e1.x0, e1.y0).occupant).toBe(e1.id);
+    for (const m of small.monsters.values()) {
+      expect(w.monsters.get(m.id).pos).toEqual({ x: m.pos.x + dx, y: m.pos.y + dy });
+    }
+    for (const b of small.builder.buildings.values()) expect(w.builder.buildings.get(b.id).x0).toBe(b.x0 + dx);
+    expect(small.visitors.length).toBeGreaterThan(0);
+    small.visitors.forEach((v, i) => {
+      expect(w.visitors[i].pos).toEqual({ x: v.pos.x + dx, y: v.pos.y + dy });
+      expect(w.visitors[i].tile).toEqual({ tx: v.tile.tx + dx, ty: v.tile.ty + dy });
+    });
+    // and it goes on: visitors still come in and walk the paths
+    for (let i = 0; i < 200; i++) w.tick(0.5);
+    expect(w.visitors.every((v) => w.grid.inBounds(Math.round(v.pos.x), Math.round(v.pos.y)) || v.state === 'arriving' || v.state === 'toCar')).toBe(true);
+  });
+});
+

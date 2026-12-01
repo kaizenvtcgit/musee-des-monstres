@@ -46,6 +46,35 @@ export function serializeWorld(w) {
   };
 }
 
+// Every place in a saved game (tiles x0..y1, tx / ty, positions x / y, in the grid's tiles, the car park's too),
+// moved by (dx, dy). (Directions, dx / dy, are not places: left as they are.)
+const PLACE_X = new Set(['x', 'x0', 'x1', 'tx']), PLACE_Y = new Set(['y', 'y0', 'y1', 'ty']);
+function shiftPlaces(o, dx, dy) {
+  if (Array.isArray(o)) { for (const x of o) shiftPlaces(x, dx, dy); return; }
+  if (!o || typeof o !== 'object') return;
+  for (const [k, v] of Object.entries(o)) {
+    if (typeof v === 'number') {
+      if (PLACE_X.has(k)) o[k] = v + dx;
+      else if (PLACE_Y.has(k)) o[k] = v + dy;
+    } else shiftPlaces(v, dx, dy);
+  }
+}
+
+// A game saved on a smaller park (40 x 40, before it grew), made a game of a w x h one: its tiles and everything in
+// it moved so that its south edge stays the south edge (the entrance, the road and the car park still there) and
+// it stays in the middle; the new land round it is grass.
+export function growSave(data, w, h) {
+  const ow = data.grid.w, oh = data.grid.h;
+  if (ow > w || oh > h) throw new Error('Wrong map size');
+  const dx = Math.floor(w / 2) - Math.floor(ow / 2), dy = h - oh;
+  const out = JSON.parse(JSON.stringify(data));
+  const tiles = Array.from({ length: w * h }, () => ['grass', null, null, null]);
+  data.grid.tiles.forEach((t, i) => { tiles[(Math.floor(i / ow) + dy) * w + (i % ow) + dx] = t; });
+  out.grid = { w, h, tiles };
+  for (const key of ['builder', 'monsters', 'visitors', 'keepers', 'parking', 'expedition', 'hatchery']) shiftPlaces(out[key], dx, dy);
+  return out;
+}
+
 // Returns a World ready to play, or throws if the data is not a valid save.
 export function deserializeWorld(data) {
   if (!data || typeof data !== 'object') throw new Error('No save data');
@@ -66,8 +95,9 @@ export function deserializeWorld(data) {
   w.wallet.money = data.wallet.money;
   w.wallet.totalEarned = data.wallet.totalEarned;
 
+  // a game saved on a smaller park: moved into the middle of the bigger one's south edge (see growSave)
+  if (data.grid.w !== w.grid.w || data.grid.h !== w.grid.h) data = growSave(data, w.grid.w, w.grid.h);
   // the grid, the builder maps and the entity lists are shared with w.ctx: fill them in place
-  if (data.grid.w !== w.grid.w || data.grid.h !== w.grid.h) throw new Error('Wrong map size');
   data.grid.tiles.forEach(([ground, occupant, bridge, tunnel], i) => Object.assign(w.grid.tiles[i], { ground, occupant, bridge: bridge ?? null, stair: null, tunnel: tunnel ?? null, ramp: null, axis: null, platform: null, door: null, staff: false }));
   w.grid.version++;
   w.builder.nextId = data.builder.nextId;

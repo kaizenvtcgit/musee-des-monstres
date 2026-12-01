@@ -98,6 +98,9 @@ pour les suivants ; **R** ou le bouton **Tourner** marchent aussi.
 - Les monstres vivent leur vie : ils flânent, regardent autour d'eux, s'étirent, font la sieste, menacent quand ils
   sont malheureux. Un monstre malheureux s'évade : clique dessus pour l'attraper, ou embauche des gardiens.
 - Les bulles au-dessus des têtes disent l'humeur (cœur : ravi, points : s'ennuie, pomme : a faim, « ! » rouge : a peur).
+- Le parc fait **64 × 60 cases** (160 × 150 m), l'entrée au milieu de son bord sud. Une partie commencée quand il
+  ne faisait que 40 × 40 s'ouvre dans le grand parc, déplacée au milieu de son bord sud (`growSave`,
+  `src/sim/save.js`) : tout y est à sa place, et il y a de la place tout autour pour s'agrandir.
 - La partie est **sauvegardée automatiquement** dans le navigateur (toutes les 20 secondes et quand on quitte la
   page) et reprend à la réouverture. Le bouton **Nouvelle partie** (deux clics) efface la sauvegarde.
 - Sur un ordinateur modeste ou un téléphone, l'image s'allège toute seule si le jeu ralentit (moins de pixels,
