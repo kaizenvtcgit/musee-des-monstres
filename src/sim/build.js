@@ -8,6 +8,7 @@ import { checkTunnel, tunnelOn } from './tunnel.js';
 import { lecternSpotOk } from './lectern.js';
 import { PATH_FURNITURE, pathSpotOk, pathFacing, pathFurnitureAt } from './pathfurniture.js';
 import { checkPlatform, autoPlatformRot, markPlatform, layoutOf, underPontoon } from './feeding.js';
+import { checkZipline, markZipline } from './zipline.js';
 
 const BUILDING_DEFS = {
   decoration: { size: 1, price: BALANCE.decorationCost },
@@ -62,6 +63,39 @@ export class Builder {
     this.onTunnelRemoved = () => {};
     // Set by World: called with a feeding platform just demolished (who stood on it gets off).
     this.onPlatformRemoved = () => {};
+    // The Dragon's ziplines (src/sim/zipline.js): id -> { id, start, end, sections, groundStart, groundEnd, sagRatio,
+    // slope, towerTiles, platformTiles, price }. Their tiles are taken (occupant: the zipline's id).
+    this.ziplines = new Map();
+    // Optional: the altitude of the ground at (x, y) in tiles (none: the map is flat, at altitude 0).
+    this.terrainAt = null;
+  }
+
+  // A zipline from its tower on tile `start` to its platform on tile `end` (see checkZipline). Nothing is built nor
+  // paid when it cannot go.
+  placeZipline(start, end) {
+    const r = checkZipline(this, start, end);
+    if (!r.ok) return fail(r.reason);
+    if (!this.wallet.spend(r.price)) return fail('noMoney');
+    const g = r.geometry;
+    const id = `zip${this.nextId++}`;
+    const z = {
+      id, start: { tx: start.tx, ty: start.ty }, end: { tx: end.tx, ty: end.ty }, sections: g.sections,
+      groundStart: g.groundStart, groundEnd: g.groundEnd, sagRatio: BALANCE.ziplineSag, slope: g.slope,
+      towerTiles: g.towerTiles, platformTiles: g.platformTiles, price: r.price,
+    };
+    this.ziplines.set(id, z);
+    markZipline(this.grid, z);
+    return { ok: true, id };
+  }
+
+  // Takes a zipline down (paid back like a building).
+  removeZipline(id) {
+    const z = this.ziplines.get(id);
+    if (!z) return fail('nothing');
+    markZipline(this.grid, z, null);
+    this.ziplines.delete(id);
+    this.wallet.earn(z.price * BALANCE.demolishRefund);
+    return { ok: true, id };
   }
 
   // A kraken feeding platform anchored on (tx, ty) (src/sim/feeding.js); without `rot`, the way that fits.
@@ -395,6 +429,7 @@ export class Builder {
       this.removeTunnel(tunnel.id);
       return { ok: true, id: tunnel.id };
     }
+    if (id && this.ziplines.has(id)) return this.removeZipline(id);
     if (id && this.enclosures.has(id)) {
       const e = this.enclosures.get(id);
       if (e.monsterIds.length && !this.onEnclosureEmptied([...e.monsterIds])) return fail('enclosureNotEmpty');

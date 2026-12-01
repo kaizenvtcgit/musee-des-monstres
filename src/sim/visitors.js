@@ -1,4 +1,5 @@
 import { BALANCE } from '../config/balance.js';
+import { distanceToCable } from './zipline.js';
 import { findPath } from './pathfinding.js';
 import { appeal, decorCount } from './monsters.js';
 import { HABITAT_APPEAL } from '../config/species.js';
@@ -123,6 +124,13 @@ function updateMood(v) {
 
 function decorationBonus(v, ctx, dt) {
   const r = BALANCE.decorationRadius;
+  // near the cable of a zipline: watching the rides is as pleasant as a decoration
+  for (const z of ctx.builder.ziplines?.values() ?? []) {
+    if (distanceToCable(z, v.pos.x, v.pos.y) <= BALANCE.ziplineWatchRadius) {
+      v.satisfaction = Math.min(1, v.satisfaction + 0.02 * dt);
+      return;
+    }
+  }
   for (const b of ctx.builder.buildings.values()) {
     if (b.type !== 'decoration') continue;
     if (Math.abs(b.x0 - v.pos.x) <= r && Math.abs(b.y0 - v.pos.y) <= r) {

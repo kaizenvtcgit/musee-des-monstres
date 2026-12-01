@@ -20,6 +20,13 @@ describe('French strings', () => {
     }
   });
 
+  it('zipline strings exist', () => {
+    for (const k of ['furniture.zipline', 'building.zipline', 'zipline.help', 'zipline.hintStart', 'zipline.hintEnd', 'zipline.info',
+      'error.ziplineTooClose', 'error.ziplineTooFar', 'error.ziplineTooHigh', 'error.ziplineTooSteep', 'error.ziplineClearance', 'error.ziplineStalls', 'error.outOfBounds', 'error.occupied', 'error.noMoney']) {
+      expect(fr[k], k).toBeTypeOf('string');
+    }
+  });
+
   it('no mojibake (broken accents) in strings', () => {
     for (const [k, v] of Object.entries(fr)) expect(v, k).not.toMatch(/Ã|Â|Å/);
   });

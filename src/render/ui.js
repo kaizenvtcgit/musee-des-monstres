@@ -13,6 +13,7 @@ import { ROTATABLE_BUILDINGS } from '../sim/build.js';
 import { lecternEnclosure, lecternSpecies } from '../sim/lectern.js';
 import { platformEnclosure, showState, showIssue } from '../sim/feeding.js';
 import { eraseGame } from '../save/storage.js';
+import { geometryOf, rideProfile } from '../sim/zipline.js';
 
 const TOOLS = [
   { type: 'select', label: 'tool.select', icon: 'visitor-0' },
@@ -30,7 +31,7 @@ const TOOLS = [
 
 // The Furniture menu: the garden decorations (one look each: src/render3d/park-scene.js GARDEN) and the cash
 // machine; the Snack menu: its two stands.
-const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm', 'lectern', 'feedingPlatform'];
+const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm', 'lectern', 'feedingPlatform', 'zipline'];
 const SNACKS = ['waffles', 'grill'];
 
 const NEW_GAME_CONFIRM_MS = 3000;
@@ -151,7 +152,7 @@ class UI {
     const DECOR_TOOLS = ['pickDecor', 'decor', 'shelter'];
     let active = tool.type === 'enclosure' || tool.type === 'pickHabitat' ? 'enclosure' : tool.type;
     if (DECOR_TOOLS.includes(tool.type)) active = 'decoration';
-    if (['pickFurniture', 'decoration', 'atm', 'lectern', 'feedingPlatform'].includes(tool.type)) active = 'furniture';
+    if (['pickFurniture', 'decoration', 'atm', 'lectern', 'feedingPlatform', 'zipline'].includes(tool.type)) active = 'furniture';
     if (tool.type === 'pickSnack') active = 'snack';
     // the Furniture and Snack menus (they close once something is chosen, like the decorations)
     const shop = tool.type === 'pickFurniture' || tool.type === 'pickSnack';
@@ -174,6 +175,7 @@ class UI {
     if (tool.type === 'atm') hint = t('atm.hint');
     if (tool.type === 'lectern') hint = t('lectern.hint');
     if (tool.type === 'feedingPlatform') hint = t('feeding.hint');
+    if (tool.type === 'zipline') hint = t('zipline.hintStart');
     if (tool.type === 'snack' && tool.look) hint = t('furniture.hint', { name: t(`snack.${tool.look}`) });
     if (tool.type === 'decor') hint = t('decor.hint', { habitat: t(`habitat.${tool.habitat}`).toLowerCase(), name: t(`decor.${tool.decor}`) });
     if (tool.type === 'snack' && tool.variant) hint = t('stand.hint', { name: t(`stand.${tool.variant}`) });
@@ -226,8 +228,8 @@ class UI {
       const pic = this.view3d?.thingPortrait(k);
       if (!pic) this.shopMissing = true;
       const name = snack ? t(`snack.${k}`) : t(`furniture.${k}`);
-      const price = snack ? BALANCE.snackCost : k === 'atm' ? BALANCE.atmCost : k === 'lectern' ? BALANCE.lecternCost : k === 'feedingPlatform' ? BALANCE.feedingShowCost : BALANCE.decorationCost;
-      const help = snack ? t('snack.help') : k === 'atm' ? t('atm.effect', { n: Math.round((BALANCE.atmSpendBonus - 1) * 100) }) : k === 'lectern' ? t('lectern.help') : k === 'feedingPlatform' ? t('feeding.help') : t('decor.gardenHelp');
+      const price = snack ? BALANCE.snackCost : k === 'atm' ? BALANCE.atmCost : k === 'lectern' ? BALANCE.lecternCost : k === 'feedingPlatform' ? BALANCE.feedingShowCost : k === 'zipline' ? BALANCE.ziplineCost : BALANCE.decorationCost;
+      const help = snack ? t('snack.help') : k === 'atm' ? t('atm.effect', { n: Math.round((BALANCE.atmSpendBonus - 1) * 100) }) : k === 'lectern' ? t('lectern.help') : k === 'feedingPlatform' ? t('feeding.help') : k === 'zipline' ? t('zipline.help') : t('decor.gardenHelp');
       return `<button data-thing="${k}" title="${esc(help)}"><img src="${pic ?? this.img(snack ? 'snack' : k === 'atm' ? 'atm' : 'decoration')}"><small>${esc(name)}</small><small class="price">${esc(t('tool.price', { n: price }))}</small></button>`;
     };
     const html = `<h4>${esc(t(snack ? 'snack.title' : 'furniture.title'))}</h4><div class="items">${keys.map(item).join('')}</div>`;
@@ -243,6 +245,7 @@ class UI {
     else if (k === 'atm') this.setTool({ type: 'atm' });
     else if (k === 'lectern') this.setTool({ type: 'lectern' });
     else if (k === 'feedingPlatform') this.setTool({ type: 'feedingPlatform' });
+    else if (k === 'zipline') this.setTool({ type: 'zipline' });
     else this.setTool({ type: 'decoration', look: k });
   }
 
@@ -450,6 +453,7 @@ class UI {
         <div class="row">${esc(t('visitor.satisfaction', { n: Math.round(v.satisfaction * 100) }))}${bar(v.satisfaction * 100)}</div>`;
     }
 
+    if (sel.kind === 'zipline') return this.ziplineCard(sel, close);
     if (sel.kind === 'parking') {
       const p = w.parking;
       if (!p) return null;
@@ -582,6 +586,22 @@ class UI {
     return `${close}<h3><img class="portrait" src="${this.view3d?.thingPortrait('feedingPlatform') ?? this.img('decoration')}">${esc(t('building.feedingPlatform'))}</h3>${rows.join('')}`;
   }
 
+  // The card of a zipline (src/sim/zipline.js): its tower, its cable, its ride.
+  ziplineCard(sel, close) {
+    const z = this.world.builder.ziplines.get(sel.id);
+    if (!z) return null;
+    const g = geometryOf(z);
+    this.rides ??= new WeakMap(); // (worked out once per zipline, not saved)
+    if (!this.rides.has(z)) this.rides.set(z, rideProfile(g));
+    const ride = this.rides.get(z);
+    const m1 = (x) => x.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+    return `${close}<h3><img class="portrait" src="${this.view3d?.thingPortrait('zipline') ?? this.img('decoration')}">${esc(t('building.zipline'))}</h3>
+      <div class="row">${esc(t('zipline.tower', { h: m1(g.A.h - g.groundStart) }))}</div>
+      <div class="row">${esc(t('zipline.cable', { d: m1(g.dist), drop: m1(g.drop), p: Math.round(g.slope * 100) }))}</div>
+      <div class="row">${esc(t('zipline.ride', { s: m1(ride.duration), v: Math.round(ride.maxSpeed * 3.6) }))}</div>
+      <div class="row"><button data-action="demolishZipline" data-id="${z.id}">${esc(t('zipline.demolish', { n: Math.round(z.price * BALANCE.demolishRefund) }))}</button></div>`;
+  }
+
   // 80 -> "1 min 20", 45 -> "45 s".
   feedingDelay(sec) {
     const s = Math.ceil(sec);
@@ -640,6 +660,10 @@ class UI {
       this.setTool({ type: 'select' });
       const r = w.assignKeeper(id, null);
       if (!r.ok) this.error(r.reason);
+    }
+    if (action === 'demolishZipline') {
+      w.builder.removeZipline(id);
+      this.selection = null;
     }
     if (action === 'demolishParking') {
       w.demolishParking();

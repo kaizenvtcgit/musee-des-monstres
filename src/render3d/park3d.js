@@ -133,6 +133,11 @@ export class TopMode {
   }
 
   onEscape() {
+    // a placement in two clicks (the zipline) is called off first, the tool kept
+    if (this.park.scene?.toolEscape?.()) {
+      if (this.mouse) this.hover(this.mouse);
+      return;
+    }
     this.view.ui.setTool?.({ type: 'select' });
   }
 

@@ -26,6 +26,7 @@ import { PATH_FURNITURE, pathSpotOk, pathFacing } from '../sim/pathfurniture.js'
 import { canPlaceParking, parkingTiles, parkingRow, isOnParking, PARKING_W } from '../sim/parking.js';
 import { checkPlatform, platformLayout, autoPlatformRot, layoutOf } from '../sim/feeding.js';
 import { showKraken, FEEDING_PHASES } from './feedingshow.js';
+import { checkZipline, ziplineGeometry, groundAltitude } from '../sim/zipline.js';
 
 // The car park tool: the car park is centred on the pointed column (it always sits against the park).
 const parkingX = (tile) => Math.round(tile.tx - (PARKING_W - 1) / 2);
@@ -72,6 +73,15 @@ export class GameScene extends Phaser.Scene {
     this.tool = tool;
     this.dragStart = null;
     this.pathStart = null;
+    this.ziplineStart = null;
+  }
+
+  // Escape: calls off the zipline whose tower was placed, if any (true), before leaving the tool.
+  toolEscape() {
+    if (this.tool.type !== 'zipline' || !this.ziplineStart) return false;
+    this.ziplineStart = null;
+    this.ui.hint(tr('zipline.hintStart'));
+    return true;
   }
 
   // ---- frame ------------------------------------------------------------
@@ -506,6 +516,23 @@ export class GameScene extends Phaser.Scene {
       case 'shelter':
         this.report(b.placeShelter(tile.tx, tile.ty, this.tool.rot ?? 0));
         break;
+      case 'zipline': {
+        // two clicks: the tower's tile, then the platform's (src/sim/zipline.js); nothing is built nor paid until
+        // the second one is valid, and an invalid one keeps the tower where it is
+        if (!this.ziplineStart) {
+          if (!world.grid.inBounds(tile.tx, tile.ty)) break;
+          if (!world.grid.isFree(tile.tx, tile.ty)) { this.ui.error('occupied'); break; }
+          this.ziplineStart = { tx: tile.tx, ty: tile.ty };
+          break;
+        }
+        const r = this.report(b.placeZipline(this.ziplineStart, tile));
+        if (r.ok) {
+          this.ziplineStart = null;
+          this.ui.setTool({ type: 'select' });
+          this.ui.select({ kind: 'zipline', id: r.id });
+        }
+        break;
+      }
       case 'feedingPlatform':
         // the kraken feeding platform (src/sim/feeding.js), anchored on the clicked tile
         this.report(b.placeBuilding('feedingPlatform', tile.tx, tile.ty, { rot: this.placeTurns(tile) }));
@@ -581,6 +608,12 @@ export class GameScene extends Phaser.Scene {
       this.ui.select({ kind: best.kind, id: best.id });
       return;
     }
+    // a zipline: its tower, cable or platform
+    const zip = hit.buildingId && world.builder.ziplines.get(hit.buildingId);
+    if (zip) {
+      this.ui.select({ kind: 'zipline', id: zip.id });
+      return;
+    }
     if (hit.buildingId) {
       const bld = world.builder.buildings.get(hit.buildingId);
       if (bld) {
@@ -601,6 +634,10 @@ export class GameScene extends Phaser.Scene {
     const enc = world.builder.enclosures.get(t.occupant);
     if (enc) {
       this.ui.select({ kind: 'enclosure', id: enc.id });
+      return;
+    }
+    if (world.builder.ziplines.has(t.occupant)) {
+      this.ui.select({ kind: 'zipline', id: t.occupant });
       return;
     }
     const bld = world.builder.buildings.get(t.occupant);
@@ -645,6 +682,36 @@ export class GameScene extends Phaser.Scene {
       const n = this.tool.type === 'shelter' ? BALANCE.shelterSize : 1;
       if (q != null) cells.arrow = { x: tile.tx + (n - 1) / 2, y: tile.ty + (n - 1) / 2, q, size: n };
     }
+    return cells;
+  }
+
+  // The zipline being placed: before the first click, its tower on the pointed tile; then the tower where it was
+  // clicked, the platform on the pointed tile, the cable between them and the tower's height worked out again,
+  // green (or red with the reason, its faulty tiles red). `cells.zipline`: what the 3D view draws.
+  ziplineGhost(tile, cells) {
+    const { grid, builder } = this.world;
+    const diamondAt = (tx, ty, ok) => { if (grid.inBounds(tx, ty)) cells.push({ tx, ty, ok }); };
+    if (!this.ziplineStart) {
+      // (no platform yet: the tower turned toward +x)
+      const g = ziplineGeometry(tile, { tx: tile.tx + 8, ty: tile.ty }, 0, groundAltitude(builder, tile.tx, tile.ty), 0);
+      const ok = g.towerTiles.every((c) => grid.isFree(c.tx, c.ty));
+      for (const c of g.towerTiles) diamondAt(c.tx, c.ty, ok && grid.isFree(c.tx, c.ty));
+      cells.zipline = { geometry: g, ok, towerOnly: true };
+      this.ui.hint(tr('zipline.hintStart'));
+      return cells;
+    }
+    const r = checkZipline(builder, this.ziplineStart, tile);
+    const g = r.geometry;
+    const mine = new Set([...g.towerTiles, ...g.platformTiles].map((c) => `${c.tx},${c.ty}`));
+    for (const c of [...g.towerTiles, ...g.platformTiles]) diamondAt(c.tx, c.ty, r.ok);
+    for (const c of r.bad) if (!mine.has(`${c.tx},${c.ty}`)) diamondAt(c.tx, c.ty, false);
+    cells.zipline = { geometry: g, ok: r.ok, ride: r.ride };
+    const m1 = (x) => x.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+    const info = tr('zipline.info', {
+      h: m1(g.A.h - g.groundStart), d: m1(g.dist), p: Math.round(g.slope * 100),
+    });
+    if (r.ok) this.showCost(`${info} · ${tr('tool.price', { n: fmtCost(r.price) })} · ${tr('zipline.hintEnd')}`, r.price);
+    else this.ui.hint(`${tr(`error.${r.reason}`)} · ${info}`, true);
     return cells;
   }
 
@@ -713,6 +780,7 @@ export class GameScene extends Phaser.Scene {
       this.showCost(tr('cost.path', { n: tiles, cost: fmtCost(cost) }), cost);
       return cells;
     }
+    if (type === 'zipline') return this.ziplineGhost(tile, cells);
     if (!grid.inBounds(tile.tx, tile.ty)) return cells;
     if (type === 'feedingPlatform') {
       // its 4 x 2 tiles, green where it can go, else red with the reason (and the tiles at fault around it)

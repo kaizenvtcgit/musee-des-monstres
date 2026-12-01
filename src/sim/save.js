@@ -6,6 +6,7 @@ import { reserveVisitorIds } from './visitors.js';
 import { reserveKeeperIds } from './staff.js';
 import { reserveEggIds } from './expeditions.js';
 import { markPlatform, showCalled, leaveShow } from './feeding.js';
+import { markZipline } from './zipline.js';
 
 // Bump when the format changes in a way old saves cannot be read (and add a migration if possible).
 export const SAVE_VERSION = 1;
@@ -36,6 +37,7 @@ export function serializeWorld(w) {
       buildings: clone([...w.builder.buildings.values()]),
       bridges: clone([...w.builder.bridges.values()]),
       tunnels: clone([...w.builder.tunnels.values()]),
+      ziplines: clone([...w.builder.ziplines.values()]),
     },
     monsters: clone([...w.monsters.values()]),
     visitors: clone(w.visitors),
@@ -87,6 +89,11 @@ export function deserializeWorld(data) {
   for (const t of data.builder.tunnels ?? []) { // (older saves have none)
     w.builder.tunnels.set(t.id, t);
     for (const r of t.ramps) w.grid.setRamp(r.tx, r.ty, t.id, r.dx ? 'x' : 'y');
+  }
+  // the Dragon's ziplines: their two tiles, tower sections and grounds rebuild them as they were (older saves: none)
+  for (const z of data.builder.ziplines ?? []) {
+    w.builder.ziplines.set(z.id, z);
+    markZipline(w.grid, z);
   }
   for (const m of data.monsters) w.monsters.set(m.id, m);
   w.visitors.push(...data.visitors);

@@ -51,6 +51,20 @@ export const BALANCE = {
   feedingDeckViewBonus: 0.15, // watching the basin from the platform: that much more satisfaction (like bridgeViewBonus)
   feedingDeckHeight: 1.035, // metres: its floor (0.87 x 1.19)
   feedingStairDepth: 0.43, // tiles: the length of its steps (1.07 m / 2.5 m)
+  // the Dragon's zipline (src/sim/zipline.js): a stone tower, a cable, a landing platform; placed in two clicks
+  ziplineCost: 3000,
+  ziplineTargetSlope: 0.2, // the average slope aimed at between the two anchors (drop = horizontal distance x this)
+  ziplineMinSlope: 0.1, // the slope it may end up with once the tower's height is rounded to its sections
+  ziplineMaxSlope: 0.45,
+  ziplineMinDist: 12, // metres between the two anchors, horizontally
+  ziplineMaxDist: 55,
+  ziplineMinSections: -1, // stone and stair sections added to (or taken off) the tower of the model: its anchor
+  ziplineMaxSections: 3, //   from 5.34 m (-1) to 8.95 m (0, as modelled) up to 19.78 m (3)
+  ziplineSag: 0.02, // how much the cable sags in its middle, x its length
+  ziplineHangDepth: 2.3, // metres from the cable down to the feet of the visitor hanging in the harness
+  ziplineClearance: 0.5, // metres kept free under those feet, all along
+  ziplineCheckStep: 0.5, // metres between two checks of the room under the cable
+  ziplineWatchRadius: 5, // tiles: visitors this near the cable enjoy watching the rides (like a decoration)
   decorationRadius: 3,
   // decorations inside an enclosure (src/config/decor.js), each one up to decorMaxCount:
   decorHappiness: 5, // + happiness points for its monsters

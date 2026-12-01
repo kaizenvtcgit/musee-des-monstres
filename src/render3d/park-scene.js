@@ -29,6 +29,8 @@ import { lecternSpecies } from '../sim/lectern.js';
 import { personDepth } from '../sim/tunnel.js';
 import { createDiver, stepDiver, diveLimit } from '../render/dive.js';
 import { buildFeedingPlatform } from './feeding3d.js';
+import { ziplineKit, buildZipline, makeTower, ZiplineGhost } from './zipline3d.js';
+import { geometryOf } from '../sim/zipline.js';
 import { layoutOf, platformHeightAt, showState } from '../sim/feeding.js';
 import { showKraken, keeperRoute, keeperTime } from '../render/feedingshow.js';
 import { antiTile, lavaChannels, reliefGeometry, pathFringe, wallShade, groundDetails } from './grounds.js';
@@ -737,6 +739,17 @@ export class ParkScene {
         g.ids.push(b.id);
       }
     }
+    // the Dragon's ziplines (src/render3d/zipline3d.js): tower, platform, cable, and a trolley riding it (syncZiplines)
+    const ziplines = (this.ziplines3d = []);
+    for (const z of this.world.builder.ziplines.values()) {
+      this.ziplineKit().then((kit) => {
+        if (this.buildGroup !== group) return; // rebuilt meanwhile
+        const n = Number(String(z.id).replace(/\D/g, '')) || 0;
+        const zg = buildZipline(kit, z, geometryOf(z), T, this.spawn(VISITOR_MODELS[n % VISITOR_MODELS.length], 1.75));
+        group.add(zg.group);
+        ziplines.push(zg);
+      }).catch((err) => console.error(err));
+    }
     // the entrance gate (open), across the entrance path
     const { tx, ty } = this.world.entrance;
     const needDecor = [...garden.values()].some((g) => g.v.decor);
@@ -1149,6 +1162,12 @@ export class ParkScene {
     return this.models.get(name);
   }
 
+  // What the zipline model gives to build ziplines (src/render3d/zipline3d.js ziplineKit), once loaded.
+  ziplineKit() {
+    this.zipKitP ??= this.model('zipline').then((m) => (this.zipKit = ziplineKit(m.scene)));
+    return this.zipKitP;
+  }
+
   // A new animated copy of a model, `height` metres tall, its feet at y = 0.
   async spawn(name, height) {
     const m = await this.model(name);
@@ -1401,6 +1420,10 @@ export class ParkScene {
     if (this.portraits.has(id)) return this.portraits.get(id);
     this.portraits.set(id, null);
     const stand = { waffles: 'stand-kraken-waffles', grill: 'stand-dragon-grill' }[key];
+    if (key === 'zipline') {
+      this.ziplineKit().then((kit) => this.portraits.set(id, this.snapshot(makeTower(kit, 0), 96, 96))).catch((err) => console.error(err));
+      return null;
+    }
     const make = stand || key === 'atm' || key === 'lectern' || key === 'feedingPlatform'
       ? this.model(stand ?? (key === 'feedingPlatform' ? 'feeding' : key)).then((m) => m.scene.clone(true))
       : Promise.all([this.props(), this.decorNodes()]).then(([props, decor]) => {
@@ -1690,6 +1713,9 @@ export class ParkScene {
     }
     this.ghost.count = n;
     this.showArrow(cells?.arrow ?? null);
+    // the zipline being placed: its tower, platform and cable, see-through (src/render3d/zipline3d.js)
+    if (cells?.zipline && !this.zipKit) this.ziplineKit().catch((err) => console.error(err));
+    (this.zipGhost ??= new ZiplineGhost(this.s3)).show(this.zipKit, cells?.zipline ?? null, T);
     this.ghost.instanceMatrix.needsUpdate = true;
     if (this.ghost.instanceColor) this.ghost.instanceColor.needsUpdate = true;
   }
@@ -1711,6 +1737,7 @@ export class ParkScene {
     this.syncPeople(dt);
     this.syncVendors(dt);
     this.syncFeeding(dt);
+    for (const zg of this.ziplines3d ?? []) zg.update(this.world.time);
     this.updateLecterns();
     this.parking3d.update(dt);
     this.updateEggs(time);

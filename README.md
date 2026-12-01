@@ -59,6 +59,14 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
 - **Mobilier** : un menu où l'on choisit quoi poser sur l'herbe, près des allées : banc, poubelle, lampadaire, pot
   de plante, arbuste, jardinière, rochers (100 pièces, rendent les visiteurs heureux autour) et le distributeur de
   billets (400 pièces : les visiteurs qui passent devant dépensent ensuite 25 % de plus au snack et à la boutique).
+- **Tyrolienne du dragon** (menu Mobilier, 3 000 pièces) : une tour de pierre à escalier extérieur, un câble et une
+  plateforme d'arrivée, posés en **deux clics** sur l'herbe : la tour, puis l'arrivée. Entre les deux, l'aperçu montre
+  la plateforme, le câble et la hauteur de la tour recalculée à chaque mouvement (vert : possible ; rouge, avec la
+  raison : trop proche, trop loin, tour trop haute, pas assez de place sous le câble…). **Échap** reprend la tour sans
+  rien construire ni payer. La tour monte par sections entières (une volée d'escalier dans chaque sens, 3,61 m) :
+  d'autant plus haut que l'arrivée est loin, ou plus haute qu'elle. Un visiteur assis dans le harnais descend, puis le
+  chariot remonte à vide. Les visiteurs à moins de 5 cases du câble aiment regarder (comme une décoration). Clic
+  dessus : sa fiche (hauteur, longueur, pente, durée de la descente, démolition).
 - **Décoration** : 3 décorations par habitat à placer dans un enclos du bon habitat
   (monstres plus heureux, visiteurs plus attirés ; les 4 premières comptent), et l'**abri** : antre volcanique,
   grotte sous-marine, mausolée, tertre moussu ou caverne de glace, sur 2 × 2 cases d'un enclos d'au moins 6 cases.
@@ -90,6 +98,9 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
 
 - `src/sim/` : toutes les règles du jeu (sans affichage), testées dans `tests/sim/`.
 - `src/sim/save.js` : transforme une partie en données (et l'inverse) ; `src/save/storage.js` : l'enregistre dans le navigateur.
+- `src/sim/zipline.js` : la tyrolienne du dragon : hauteur de la tour, courbe du câble (la même pour le dessin, la
+  vérification et le chariot), place sous le visiteur suspendu, descente du chariot (testés dans
+  `tests/sim/zipline.test.js`). Réglages dans `balance.js` (`ziplineTargetSlope`, distances, sections, flèche…).
 - `src/sim/parking.js` : le parking, ses voitures et leurs trajets (testés dans `tests/sim/parking.test.js`).
 - `src/render3d/` : ce qu'on voit, en 3D (three.js).
   - `park-scene.js` : le parc (sol, allées, murs, bâtiments, forêt), reconstruit quand il change ; les monstres et
@@ -98,6 +109,8 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
   - `park3d.js` : la vue du dessus (caméra, outils), la bascule vers la marche à pied, la qualité adaptée à
     l'appareil, les sons entendus depuis la caméra.
   - `visit.js` : la marche à pied.
+  - `zipline3d.js` : la tyrolienne : la tour découpée en sections et rehaussée, le câble entre les ancrages, le
+    chariot animé (galets qui tournent, harnais vertical, visiteur assis), l'aperçu pendant la pose.
   - `parking3d.js` : la route, le parking et ses voitures (roues qui tournent, peintures variées).
 - `src/render/GameScene.js` : une scène Phaser **cachée** qui fait tourner le jeu (rien n'y est dessiné) : elle
   avance la simulation, décide ce que fait chaque monstre (flâner, se reposer, une action, une sieste…) et joue son
@@ -145,12 +158,22 @@ un aperçu montre les cases (vert : possible, rouge : impossible). **Échap** re
   Characters » des packs [Ultimate Modular Men](https://quaternius.com/packs/ultimatemodularcharacters.html)
   et [Ultimate Modular Women](https://quaternius.com/packs/ultimatemodularwomen.html).
 
+- `zipline.glb.json` : la tyrolienne du dragon (`models/zipline/tyrolienne_du_dragon_textures_realistes.glb`,
+  emballé tel quel par `scripts/3d/glb-to-json.mjs`). Le jeu en prend `Tour_Depart`, `Plateforme_Arrivee`, `Chariot`
+  (avec `Galet_1`, `Galet_2`, `Suspente`, `Harnais`), et vérifie `Ancrage_Depart` / `Ancrage_Arrivee` ; il refait le câble
+  (`Cable_Fixe` n'est pas affiché) et ignore `Trajet_00`…`Trajet_16`, `Embarquement`, `Debarquement` (montage
+  d'origine). La tour est un seul maillage : le jeu le découpe en pièces et les trie par hauteur (sous 1,80 m : socle,
+  1ʳᵉ volée et palier ; de 1,80 à 5,41 m : la section répétée, 2ᵉ et 3ᵉ volées avec leurs paliers et les pierres ; au-dessus :
+  dernière volée, plancher, portique). Le noyau de pierre (un bloc de 7 m caché derrière les pierres) est étiré.
+  Si on change le modèle, garder ces repères ou mettre à jour `ZIPLINE_MODEL` (`src/sim/zipline.js`).
+
 ## Crédits
 
 - Monstres (dragonnet, kraken, spectre, golem, yéti), stands, Fabrique à Monstres, incubateur, base d'expédition :
   modèles 3D du projet (`models/`).
 - Décorations d'enclos : modèles 3D de [Poly Haven](https://polyhaven.com) (licence CC0), ou fabriqués dans
   `scripts/render-model/decor.html`.
+- Tyrolienne du dragon : modèle 3D fait pour le projet (`models/zipline/`).
 - Mobilier et arbres du parc (`src/assets/3d/props.glb.json`) : portail `large_iron_gate`, sapins `fir_sapling` et
   `pine_sapling_small`, banc `painted_wooden_bench`, lampadaire `street_lamp_01`, poubelle `metal_trash_can`,
   arbuste `shrub_03`, pot `potted_plant_02`, jardinière `planter_box_01`, de [Poly Haven](https://polyhaven.com)
