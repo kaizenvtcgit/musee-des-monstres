@@ -12,7 +12,7 @@ import { computeReputation } from './reputation.js';
 import { checkObjectives, speciesOwned } from './objectives.js';
 import { sendCar, updateParking, placeParking, demolishParking } from './parking.js';
 import { layoutOf, updateFeedingShows, leaveShow } from './feeding.js';
-import { updateTrains } from './train.js';
+import { updateTrains, releaseTrain } from './train.js';
 
 const MAX_VISITORS = 150;
 const MIN_SPAWN_INTERVAL = 0.5;
@@ -86,6 +86,8 @@ export class World {
       }
       for (const v of this.visitors) if (v.showCall === b.id || (v.target?.kind === 'show' && v.target.id === b.id)) leaveShow(v);
     };
+    // the Petit Train taken down (with its rame at the quay): its queue goes, those aboard get off at its access
+    this.builder.onTrainRemoved = (train) => releaseTrain(train, this.ctx);
     this.builder.isBlocked = (x, y) => {
       for (const m of this.monsters.values()) {
         if (m.state !== 'escaped') continue;

@@ -75,6 +75,8 @@ export class Builder {
     // station in V1. Its station is a building-like entity (its tiles' occupant is its id), its track tiles carry
     // `track`.
     this.trains = new Map();
+    // Set by World: called with a circuit just taken down (its queue and its passengers get off, src/sim/train.js).
+    this.onTrainRemoved = () => {};
     // Optional: the altitude of the ground at (x, y) in tiles (none: the map is flat, at altitude 0).
     this.terrainAt = null;
   }
@@ -198,6 +200,7 @@ export class Builder {
     if (!train) return fail('nothing');
     markTrain(this.grid, train, false);
     this.trains.delete(id);
+    this.onTrainRemoved(train);
     const paid = train.price + train.tiles.length * BALANCE.trainTrackCost + train.viewpoints.reduce((n, v) => n + v.price, 0);
     this.wallet.earn(paid * BALANCE.demolishRefund);
     return { ok: true, id };

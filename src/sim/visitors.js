@@ -6,9 +6,11 @@ import { HABITAT_APPEAL } from '../config/species.js';
 import { walkStraight, doorOf } from './parking.js';
 import { readsLectern } from './lectern.js';
 import { pathFurnitureAt } from './pathfurniture.js';
+import { stationLayout } from './train-track.js';
 import { showCalled, showLeft, goToShow, leaveShow } from './feeding.js';
 import { crossingBusy } from './train-run.js';
 import { labyrinthOf, mazeRoute } from './labyrinth.js';
+import { trainOption, joinQueue } from './train.js';
 
 // tiles / s (2.5 m per tile in the 3D view): a brisk walk, 1.5 m/s, and a run, 3.4 m/s, matching the stride of
 // their walk and run animations (ANIM_FPS.person, src/render/sprites.js), so their feet do not slide
@@ -42,10 +44,11 @@ export function createVisitor(entrance, variant = 0) {
     tile: { tx: entrance.tx, ty: entrance.ty },
     state: 'walking', // 'walking' | 'watching' | 'shopping' | 'maze' | 'fleeing' | 'leaving' | 'gone'
     //                   (came by car: 'arriving' from the car park to the entrance, 'toCar' back to it)
+    //                   (the Petit Train, src/sim/train.js: 'queuing' at its station, 'riding' aboard, with v.ride)
     mood: 'happy', // 'happy' | 'bored' | 'hungry' | 'scared'
     satisfaction: 0.4,
     path: null,
-    target: null, // { kind: 'enclosure'|'snack'|'souvenir'|'show'|'exit', id?, tile }
+    target: null, // { kind: 'enclosure'|'snack'|'souvenir'|'show'|'train'|'exit', id?, tile }
     showCall: null, // the feeding platform whose show it was called to (src/sim/feeding.js)
     grass: false, // true when walking over grass because no path exists
     timer: 0,
@@ -64,7 +67,10 @@ function carOf(v, ctx) {
 
 export function scare(visitor) {
   // (in the labyrinth, its high walls keep it out of reach)
-  if (visitor.state === 'gone' || visitor.state === 'fleeing' || visitor.state === 'maze') return;
+  // (aboard the Petit Train, a passenger is sheltered: src/sim/train-run.js has its own alert)
+  if (visitor.state === 'gone' || visitor.state === 'fleeing' || visitor.state === 'maze' || visitor.state === 'riding') return;
+  // scared in the queue of the Petit Train, it leaves it (the train drops its id) from its tile
+  if (visitor.state === 'queuing') visitor.pos = { x: visitor.tile.tx, y: visitor.tile.ty };
   visitor.state = 'fleeing';
   visitor.mood = 'scared';
   visitor.satisfaction = Math.max(0, visitor.satisfaction - 0.5);
@@ -85,6 +91,12 @@ export function updateVisitor(v, ctx, dt) {
   if (v.state === 'toCar') {
     const car = carOf(v, ctx);
     if (!car || walkStraight(v, doorOf(ctx.parking, car.place), dt)) v.state = 'gone';
+    return;
+  }
+  // the Petit Train (src/sim/train.js) moves them: they neither walk, nor get bored, nor age out meanwhile
+  if (v.state === 'queuing' || v.state === 'riding') {
+    if (!onTrain(v, ctx)) Object.assign(v, { state: 'walking', target: null, path: null, ride: null });
+    updateMood(v);
     return;
   }
   v.age += dt;
@@ -151,6 +163,13 @@ function walkMaze(v, ctx, dt) {
   v.pos = { x: out.tx, y: out.ty };
 }
 
+// Whether a queuing or riding visitor still is in the queue or aboard of its train.
+function onTrain(v, ctx) {
+  const train = v.state === 'riding' ? ctx.trains?.get(v.ride?.trainId) : ctx.trains?.get(v.target?.id);
+  if (!train) return false;
+  return (v.state === 'riding' ? train.run.passengers : train.queue).includes(v.id);
+}
+
 // Called to a feeding show while busy: now free, it goes, if the show is not over.
 function answerShowCall(v, ctx) {
   const b = ctx.builder.buildings.get(v.showCall);
@@ -201,12 +220,17 @@ function targetFor(ctx, kind, id) {
   return tiles.length ? { kind, id, tile: pick(tiles, ctx.rng) } : null;
 }
 
+// The access tile of the station of the Petit Train, where its queue starts.
+function trainTarget(train) {
+  return { kind: 'train', id: train.id, tile: { ...stationLayout(train.station).access } };
+}
+
 function exitTarget(ctx) {
   return { kind: 'exit', tile: { ...ctx.entrance } };
 }
 
 // Sum of the appeal of the monsters on show in the enclosure (more with decorations), or null if none is there.
-function enclosureAppeal(e, ctx) {
+export function enclosureAppeal(e, ctx) {
   let total = null;
   for (const id of e.monsterIds) {
     const m = ctx.monsters.get(id);
@@ -248,6 +272,9 @@ function chooseTarget(v, ctx) {
         if (ctx.grid.isWalkable(f.tx, f.ty)) options.push({ maze: b, tile: f, w: BALANCE.labyrinthAppeal });
       }
     }
+    // the Petit Train, once (src/sim/train.js)
+    const train = ctx.trains?.size ? trainOption(ctx, v) : null;
+    if (train) options.push(train);
     if (options.length) {
       let r = rng() * options.reduce((s, o) => s + o.w, 0);
       let chosen = options[options.length - 1];
@@ -255,7 +282,7 @@ function chooseTarget(v, ctx) {
         r -= o.w;
         if (r <= 0) { chosen = o; break; }
       }
-      v.target = chosen.maze ? { kind: 'labyrinth', id: chosen.maze.id, tile: { ...chosen.tile } } : targetFor(ctx, 'enclosure', chosen.e.id);
+      v.target = chosen.maze ? { kind: 'labyrinth', id: chosen.maze.id, tile: { ...chosen.tile } } : chosen.train ? trainTarget(chosen.train) : targetFor(ctx, 'enclosure', chosen.e.id);
       if (v.target) return;
     }
   }
@@ -378,6 +405,11 @@ function arrive(v, ctx) {
       v.target = null;
     }
     v.visited++;
+    return;
+  }
+  if (target.kind === 'train') {
+    // at the station of the Petit Train: it queues (src/sim/train.js), or, gone, full or out of service, forgets it
+    if (!joinQueue(ctx.trains?.get(target.id), v)) v.target = null;
     return;
   }
   if (target.kind === 'show') {

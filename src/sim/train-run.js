@@ -10,8 +10,10 @@
 //   'idle'       at the quay, doors closed: out of service, or just arrived. In service -> 'doors' (opening).
 //   'doors'      the doors move toward run.doorsTo at 1 / trainDoorSec. Open -> 'unloading'. Closed -> 'departing'
 //                (horn) when in service, else 'idle'.
-//   'unloading'  the passengers get off (src/sim/train.js, task 5); once nobody is aboard -> 'boarding'.
-//   'boarding'   the queue gets on; readyToDepart -> 'doors' (closing). Out of service -> 'doors' (closing).
+//   'unloading'  the passengers get off, one every trainBoardSec (src/sim/train.js quayStep); once nobody is
+//                aboard -> 'boarding'.
+//   'boarding'   the queue gets on, one every trainBoardSec; readyToDepart -> 'doors' (closing). Out of service, those
+//                aboard get off and the queue goes, then 'doors' (closing).
 //   'departing'  the driver honks for DRIVER.hornSec, then 'running' (trainDeparted).
 //   'running'    along the loop at targetSpeed; back on stopS -> 'idle' (trainArrived). Out of service, it still
 //                finishes its lap (the builder keeps the track whole while it runs).
@@ -22,6 +24,7 @@
 import { BALANCE } from '../config/balance.js';
 import { STATION, VEHICLES, RAME, WHEEL_RADIUS, WHEELBASE_LOCO, DRIVER } from './train-model.js';
 import { buildCurve, tileAtS, stationLayout } from './train-track.js';
+import { quayStep, seenStep, alight, releaseQueue, dropGone } from './train.js';
 
 const ON_TRACK = ['running', 'toStation', 'holding'];
 const CROSSING_STOP_MARGIN = 0.25; // m between the nose and the edge of an occupied crossing, stopped
@@ -107,7 +110,7 @@ function crossings(train, shape, grid) {
 // Someone on the crossing, or stepping onto it.
 function crossingOccupied(ctx, c) {
   for (const v of ctx.visitors ?? []) {
-    if (v.state === 'gone' || v.state === 'arriving' || v.state === 'toCar') continue;
+    if (['gone', 'arriving', 'toCar', 'queuing', 'riding'].includes(v.state)) continue;
     if (same(v.tile, c)) return true;
     const moving = v.pos.x !== v.tile.tx || v.pos.y !== v.tile.ty;
     if (moving && v.path?.[0] && same(v.path[0], c)) return true;
@@ -204,9 +207,12 @@ export function crossingBusy(ctx, tx, ty) {
 
 // ---------------------------------------------------------------- the phases
 
-// Whether the rame at the quay may leave (task 5: full, or trainMaxWaitSec after the first passenger got on).
+// Whether the rame at the quay may leave: full, or trainMaxWaitSec after the first passenger got on (never empty).
 export function readyToDepart(train, ctx) { // eslint-disable-line no-unused-vars
-  return false;
+  const run = train.run;
+  if (!run.passengers.length) return false;
+  if (run.passengers.length >= train.capacity) return true;
+  return run.firstAt != null && run.t - run.firstAt >= BALANCE.trainMaxWaitSec;
 }
 
 function setPhase(run, phase) {
@@ -234,6 +240,7 @@ function stepTrain(train, ctx, dt, events) {
       Object.assign(run, { s: STATION.stopS, speed: 0, doorsOpen: 0, lap: 0 });
     }
   }
+  dropGone(train, ctx);
   run.t += dt;
   const inService = train.status === 'running';
   switch (run.phase) {
@@ -253,10 +260,24 @@ function stepTrain(train, ctx, dt, events) {
       break;
     }
     case 'unloading':
-      if (!run.passengers.length) setPhase(run, 'boarding');
+      if (quayStep(train, ctx, dt)) setPhase(run, 'boarding');
       break;
     case 'boarding':
-      if (!inService || !shape || readyToDepart(train, ctx)) doors(run, 0);
+      if (!inService || !shape) {
+        // out of service: nobody stays aboard, nor waits
+        const at = stationLayout(train.station).access;
+        for (const id of [...run.passengers]) {
+          const v = ctx.visitors?.find((x) => x.id === id);
+          if (v) alight(train, v, at);
+        }
+        run.passengers = [];
+        run.firstAt = null;
+        releaseQueue(train, ctx);
+        doors(run, 0);
+        break;
+      }
+      quayStep(train, ctx, dt);
+      if (readyToDepart(train, ctx)) doors(run, 0);
       break;
     case 'departing':
       if (run.t >= DRIVER.hornSec) {
@@ -272,6 +293,7 @@ function stepTrain(train, ctx, dt, events) {
 
 function drive(train, shape, ctx, dt, events) {
   const run = train.run, L = shape.curve.length, a = BALANCE.trainAccel;
+  if (ctx?.builder) seenStep(train, shape.curve, ctx, dt);
   const lim = limits(train, shape, run.s, ctx);
   run.speed = lim.speed >= run.speed
     ? Math.min(lim.speed, run.speed + a * dt)
