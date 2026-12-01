@@ -7,6 +7,7 @@ import { reserveKeeperIds } from './staff.js';
 import { reserveEggIds } from './expeditions.js';
 import { markPlatform, showCalled, leaveShow } from './feeding.js';
 import { markZipline } from './zipline.js';
+import { markTrain } from './train.js';
 
 // Bump when the format changes in a way old saves cannot be read (and add a migration if possible).
 export const SAVE_VERSION = 1;
@@ -38,6 +39,7 @@ export function serializeWorld(w) {
       bridges: clone([...w.builder.bridges.values()]),
       tunnels: clone([...w.builder.tunnels.values()]),
       ziplines: clone([...w.builder.ziplines.values()]),
+      trains: clone([...w.builder.trains.values()]), // (the curve is a cache, rebuilt from the tiles)
     },
     monsters: clone([...w.monsters.values()]),
     visitors: clone(w.visitors),
@@ -125,6 +127,11 @@ export function deserializeWorld(data) {
     w.builder.ziplines.set(z.id, z);
     markZipline(w.grid, z);
   }
+  // the Petit Train: the saved circuit; its station and its track marks come back from its tiles (older saves: none)
+  for (const t of data.builder.trains ?? []) {
+    w.builder.trains.set(t.id, t);
+    markTrain(w.grid, t);
+  }
   for (const m of data.monsters) w.monsters.set(m.id, m);
   w.visitors.push(...data.visitors);
   // the visitors of a show that is no more (dropped above, or its platform gone) go: none watches for ever
@@ -139,6 +146,8 @@ export function deserializeWorld(data) {
   w.hatchery.stored = data.hatchery.storedIds.map((id) => w.monsters.get(id)).filter(Boolean);
   // buildings that are bigger now (the expedition base: 3 x 3)
   for (const b of w.builder.buildings.values()) if (b.fixed) w.builder.growBuilding(b);
+
+  w.builder.refreshTrains(w.monsters); // their status and what blocks them, from the grid as loaded
 
   reserveMonsterIds(maxId(data.monsters));
   reserveVisitorIds(maxId(data.visitors));
