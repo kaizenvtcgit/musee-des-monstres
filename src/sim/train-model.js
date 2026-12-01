@@ -8,17 +8,18 @@
 // local; its model's Z side (Droite) is then the one away from the station building, and its -Z side (Gauche) the
 // one facing it (the building's front, with the sign and the lamps, is the visitors' side, -y local). The doors,
 // the boarding points and the passengers are on that side: QUAY_SIDE.
-const ZIP_T = 2.5; // metres per tile (T in src/render3d/park-scene.js)
 
 export const QUAY_SIDE = 'Gauche';
 const quay = (name) => `Ouvrir_${name}_Porte_${QUAY_SIDE}`;
 
-// The station (models/train/gare_du_petit_train.glb): 8.18 x 4.17 m, 4.1 m high, no animation. `scale` draws it
-// 1.19 times larger to fill w x d tiles (the builder adds the quay track beside it); `stopS`: where the front axle
-// of the locomotive stops on the quay, from the quay's entry end (the quay is w tiles long: (w x 2.5 - 9.13 m of
-// rame) / 2, the rame being 9.13 m long over everything).
-export const STATION = { w: 4, d: 2, scale: 1.19, stopS: 0.43 };
-export const TILE = ZIP_T;
+// The station (models/train/gare_du_petit_train.glb): 8.18 x 4.17 m, 4.1 m high, no animation. 'scale' draws it 1.19
+// times larger so it fills w x buildingD tiles; 'd' also counts the quay-track row: the footprint is dy in
+// [-(d - 1), 0], dy = 0 the quay track and dy = -1, -2 (buildingD rows) the building. 'stopS': where the front axle of
+// the locomotive stops, measured from the entry end of the quay (w x 2.5 = 10 m), so that the rame (RAME: its body in
+// s, nose in front of the front axle, 9.13 m long over everything) is centred on it: (10 - 9.13) / 2 - RAME.nose.
+// Triangles after lightening: about 73 000 for the train, 26 600 for the driver, 40 000 for the station.
+export const STATION = { w: 4, d: 3, scale: 1.19, stopS: 1.2, buildingD: 2 };
+export const RAME = { nose: -0.76, rear: 8.37 };
 
 // board: where the boarding point (Embarquement_*) of the quay side is: x along the rame (s), z across the model
 // (negative: Gauche). seats: the places of the two side benches (a seat every 0.5 m): x along the rame, y the seat

@@ -212,6 +212,8 @@ if (process.argv[1] && process.argv[1].endsWith('measure-train.mjs')) {
   const trainLength = trainBox[1][0] - trainBox[0][0];
   console.log(`// Measured by scripts/3d/measure-train.mjs on ${trainF}`);
   console.log(`// whole train: x ${r2(trainBox[0][0])}..${r2(trainBox[1][0])} (${r2(trainLength)} m), z ${r2(trainBox[0][2])}..${r2(trainBox[1][2])}, height ${r2(trainBox[1][1])}`);
+  const nose = trainBox[0][0] - x0, tail = trainBox[1][0] - x0; // the body's ends in s (the nose is in front of the front axle: s < 0)
+  console.log(`RAME = { nose: ${r2(nose)}, rear: ${r2(tail)} }`);
   console.log(`WHEEL_RADIUS = ${r2(radius)}`);
   const lw = [find(/^Roue_1_Droite$/, loco), find(/^Roue_2_Droite$/, loco)].map((n) => m.pos(n)[0]);
   console.log(`WHEELBASE_LOCO = ${r2(lw[1] - lw[0])}`);
@@ -257,5 +259,5 @@ if (process.argv[1] && process.argv[1].endsWith('measure-train.mjs')) {
   const scale = Math.floor(Math.min((W * T) / dx, (D * T) / dz) * 100) / 100;
   const w2 = Math.ceil((dx * scale) / T), d2 = Math.ceil((dz * scale) / T);
   console.log(`station: ${r2(dx)} x ${r2(dz)} m, height ${r2(all[1][1])}; at scale 1: ${W} x ${D} tiles; scale ${scale} -> ${w2} x ${d2} tiles`);
-  console.log(`STATION = { w: ${w2}, d: ${d2}, scale: ${scale}, stopS: ${r2((w2 * T - trainLength) / 2)} }  // quay ${w2 * T} m, train ${r2(trainLength)} m`);
+  console.log(`STATION = { w: ${w2}, d: ${d2 + 1}, scale: ${scale}, stopS: ${r2((w2 * T - trainLength) / 2 - nose)}, buildingD: ${d2} }  // d = buildingD + 1 (the quay-track row); quay ${w2 * T} m, rame ${r2(trainLength)} m centred`);
 }

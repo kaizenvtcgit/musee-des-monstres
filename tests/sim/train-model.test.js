@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { STATION, VEHICLES, SEATS_TOTAL, DRIVER, WHEEL_RADIUS, QUAY_SIDE } from '../../src/sim/train-model.js';
+import { STATION, RAME, VEHICLES, SEATS_TOTAL, DRIVER, WHEEL_RADIUS, QUAY_SIDE } from '../../src/sim/train-model.js';
 
 // the glTF JSON of a .glb.json (base64 of the .glb inside)
 function gltf(name) {
@@ -25,6 +25,9 @@ describe('train model measures', () => {
   it('seats, station and driver', () => {
     expect(SEATS_TOTAL).toBeGreaterThanOrEqual(4);
     expect(STATION.w * 2.5).toBeGreaterThanOrEqual(VEHICLES[2].rear + 0.5);
+    expect(STATION.stopS + RAME.nose).toBeGreaterThanOrEqual(0);
+    expect(STATION.stopS + RAME.rear).toBeLessThanOrEqual(STATION.w * 2.5);
+    expect(STATION.d).toBe(STATION.buildingD + 1);
     expect(DRIVER.enterSec).toBeGreaterThan(0);
     expect(DRIVER.walkSpeed).toBeGreaterThan(0);
     expect(WHEEL_RADIUS).toBeGreaterThan(0);
