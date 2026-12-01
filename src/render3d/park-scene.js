@@ -19,7 +19,7 @@ import { faceToPath, quarterAngle, turnOffset } from '../sim/facing.js';
 import { drawBubble } from '../render/bubbles.js';
 import { isWeapon } from './weapons.js';
 import { personHeight } from '../sim/bridge.js';
-import { Parking3D } from './parking3d.js';
+import { Parking3D, asphaltTexture } from './parking3d.js';
 import { FireBreath } from './firebreath3d.js';
 import { KrakenWater } from './water-fx.js';
 import { buildTunnels } from './tunnel3d.js';
@@ -31,6 +31,8 @@ import { createDiver, stepDiver, diveLimit } from '../render/dive.js';
 import { buildFeedingPlatform } from './feeding3d.js';
 import { ziplineKit, buildZipline, makeTower, ZiplineGhost } from './zipline3d.js';
 import { geometryOf } from '../sim/zipline.js';
+import { buildTrain3d, buildTrack, buildStation } from './train3d.js';
+import { buildCurve } from '../sim/train-track.js';
 import { buildLabyrinth, dressLabyrinth } from './labyrinth3d.js';
 import { seaCave } from './seacave.js';
 import { layoutOf, platformHeightAt, showState } from '../sim/feeding.js';
@@ -679,6 +681,19 @@ export class ParkScene {
         const zg = buildZipline(kit, z, geometryOf(z), T, this.spawn(VISITOR_MODELS[n % VISITOR_MODELS.length], 1.75));
         group.add(zg.group);
         ziplines.push(zg);
+      }).catch((err) => console.error(err));
+    }
+    // the Petit Train (src/render3d/train3d.js): its station, track and observation signs (the rame: syncTrains)
+    this.trainKey = this.trainsKey();
+    for (const train of this.world.builder.trains?.values() ?? []) {
+      try {
+        group.add(buildTrack(train, this.trainCurve(train), T, {
+          grid: this.world.grid, enclosures: this.world.builder.enclosures.values(),
+          asphalt: this.parking3d?.asphalt ?? (this.trackAsphalt ??= new THREE.MeshStandardMaterial({ map: asphaltTexture(), roughness: 0.92 })),
+        }));
+      } catch (err) { console.error(err); }
+      this.model('train-station').then((m) => {
+        if (this.live(group)) group.add(buildStation(m, train.station, T));
       }).catch((err) => console.error(err));
     }
     // the entrance gate (open), across the entrance path
@@ -1507,7 +1522,8 @@ export class ParkScene {
     const near = (x, y) => Math.hypot(x * T - px, y * T - pz) < r;
     const items = [];
     for (const v of this.world.visitors) {
-      if (v.state === 'gone' || !v.pos || !near(v.pos.x, v.pos.y)) continue;
+      // (the riding ones are drawn by the train, seated: syncTrains)
+      if (v.state === 'gone' || v.state === 'riding' || !v.pos || !near(v.pos.x, v.pos.y)) continue;
       const k = [...v.id].reduce((s, c) => s * 31 + c.charCodeAt(0), 7) >>> 0;
       items.push({ id: v.id, kind: 'visitor', x: v.pos.x, y: v.pos.y, y3: this.heightOf(v), model: this.modelOf({ kind: 'visitor', id: v.id }), walk: v.state === 'fleeing' ? 'Run' : 'Walk', idle: 'Idle', h: 1.62 + (k % 7) * 0.04, face: this.showFacing(v), ...this.follow(v.id) });
     }
@@ -1516,6 +1532,69 @@ export class ParkScene {
       items.push({ id: kp.id, kind: 'keeper', x: kp.pos.x, y: kp.pos.y, y3: this.heightOf(kp), model: KEEPER_MODEL, walk: kp.state === 'chasing' ? 'Run' : 'Walk', idle: 'Idle', h: 1.8, ...this.follow(kp.id), icon: kp.state === 'chasing' ? 'bubble-alert' : null });
     }
     this.sync(this.people, items, (it) => this.spawn(it.model, it.h), dt);
+  }
+
+  // The height of a visitor (m), always the same for a given visitor (as syncPeople draws it).
+  visitorHeight(id) {
+    const k = [...String(id)].reduce((s, c) => s * 31 + c.charCodeAt(0), 7) >>> 0;
+    return 1.62 + (k % 7) * 0.04;
+  }
+
+  // ---------------------------------------------------------------- the Petit Train
+
+  // The curve of a circuit (src/sim/train-track.js buildCurve), cached while its tiles stay the same; null while open.
+  trainCurve(train) {
+    this.trainCurves ??= new Map();
+    const key = `${train.station.x0},${train.station.y0},${train.station.rot}|${train.tiles.map((c) => `${c.tx},${c.ty}`).join(';')}`;
+    const hit = this.trainCurves.get(train.id);
+    if (hit?.key === key) return hit.curve;
+    let curve = null;
+    try { curve = buildCurve(train); } catch (err) { console.error(err); }
+    this.trainCurves.set(train.id, { key, curve });
+    return curve;
+  }
+
+  // What the static parts of the circuits are drawn from: rebuilt (buildBuildings) when it changes.
+  trainsKey() {
+    return [...(this.world.builder.trains?.values() ?? [])]
+      .map((t) => `${t.id}:${t.station.x0},${t.station.y0},${t.station.rot}|${t.tiles.length}:${t.tiles.at(-1)?.tx},${t.tiles.at(-1)?.ty}|${t.viewpoints.map((v) => `${v.tx},${v.ty}`).join(';')}`)
+      .join('/');
+  }
+
+  // The rame of each circuit, its passengers and its driver (src/render3d/train3d.js), moved every frame. Built once
+  // its models are loaded; a model that cannot be loaded: no rame (logged once).
+  syncTrains(dt) {
+    const trains = this.world.builder.trains;
+    if (!trains) return;
+    this.trains3d ??= new Map(); // id -> { t3 (once built), failed }
+    if (this.trainsKey() !== this.trainKey) this.buildBuildings();
+    let byId = null;
+    for (const train of trains.values()) {
+      let e = this.trains3d.get(train.id);
+      if (!e) {
+        e = { t3: null, failed: false };
+        this.trains3d.set(train.id, e);
+        const driver = this.spawn('train-driver', 1.84).catch((err) => { console.error(err); return null; });
+        Promise.all([this.model('train'), driver]).then(([m, body]) => {
+          if (this.trains3d.get(train.id) !== e) return;
+          e.t3 = buildTrain3d({ train: m, driver: body }, train, T, (id) => this.spawn(this.modelOf({ kind: 'visitor', id }), this.visitorHeight(id)));
+          this.s3.add(e.t3.group);
+        }).catch((err) => { e.failed = true; console.error(err); });
+      }
+      if (!e.t3) continue;
+      byId ??= new Map(this.world.visitors.map((v) => [v.id, v]));
+      try {
+        e.t3.update(train, this.trainCurve(train), dt, this.world.events ?? [], { visitors: byId });
+      } catch (err) {
+        if (!e.warned) console.error(err);
+        e.warned = true;
+      }
+    }
+    for (const [id, e] of this.trains3d) {
+      if (trains.has(id)) continue;
+      e.t3?.dispose();
+      this.trains3d.delete(id);
+    }
   }
 
   // Which way a visitor at its spot of a feeding show looks (radians, as turnTo): at the basket (null otherwise).
@@ -1736,10 +1815,17 @@ export class ParkScene {
       ghost(e.child);
       e.child.addEventListener?.('childadded', (f) => ghost(f.child));
     });
+    this.s3.add(group);
+    // the station of the Petit Train ({ type: 'trainStation', x0, y0, rot, ok }): its model alone
+    if (spec.type === 'trainStation') {
+      this.model('train-station').then((m) => {
+        if (this.previewGroup === group) group.add(buildStation(m, spec, T));
+      }).catch((err) => console.error(err));
+      return;
+    }
     const garden = new Map();
     this.addBuilding(group, { id: 'preview', ...spec }, { garden, lecterns: [], feedings: [], preview: true });
     this.addGarden(group, garden);
-    this.s3.add(group);
   }
 
   // An arrow on the ground, from the centre of what is being placed toward its front (cells.arrow, GameScene).
@@ -1808,6 +1894,7 @@ export class ParkScene {
     }
     this.syncMonsters(dt);
     this.syncPeople(dt);
+    this.syncTrains(dt);
     this.syncVendors(dt);
     this.syncFeeding(dt);
     for (const zg of this.ziplines3d ?? []) zg.update(this.world.time);

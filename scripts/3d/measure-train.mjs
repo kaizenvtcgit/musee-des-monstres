@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const T = 2.5; // metres per tile
-const BENCH_Z = 0.35; // centre of each side bench across the wagon: its vertices lie in z 0.1..0.6 (the mesh bounds, +-0.76, include the legs)
+const BENCH_Z = 0.35; // centre of each half of a bench across the wagon: its top lies in z 0.1..0.63 (the mesh bounds, +-0.76, include the legs)
+const SEAT_BACK = 0.12; // m: a seated passenger's hips in front of the backrest
 const NORM = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
 
 export function readGltf(file) {
@@ -71,6 +72,8 @@ export function loadModel(file) {
     return box;
   };
   const byName = (re) => nodes.filter((n) => re.test(n.name));
+  // the world x of every vertex of a node's own mesh
+  const vertexXs = (n) => json.meshes[n.n.mesh].primitives.flatMap((p) => readAccessor(g, p.attributes.POSITION).map((v) => apply(n.world, v)[0]));
   const pos = (n) => [n.world[12], n.world[13], n.world[14]];
   const descendants = (n) => [n, ...n.children.flatMap((c) => descendants(nodes[c]))];
   // bounds of everything drawn under `n`; `filter(node)` may skip some
@@ -83,7 +86,7 @@ export function loadModel(file) {
     }
     return box;
   };
-  return { json, nodes, byName, pos, descendants, bounds, meshBox };
+  return { json, nodes, byName, pos, descendants, bounds, meshBox, vertexXs };
 }
 export const r2 = (v) => Math.round(v * 100) / 100;
 export const fmt = (v) => `[${v.map(r2).join(', ')}]`;
@@ -199,6 +202,7 @@ if (process.argv[1] && process.argv[1].endsWith('measure-train.mjs')) {
     ? process.argv.slice(2)
     : ['train.glb.json', 'train-driver.glb.json', 'train-station.glb.json'].map((f) => fileURLToPath(new URL(f, dir)));
   const m = loadModel(trainF);
+  const backrestXs = (n) => m.vertexXs(n);
   const one = (re) => { const l = m.byName(re); if (!l.length) throw new Error(`no node ${re}`); return l[0]; };
   const find = (re, root) => m.descendants(root).find((n) => re.test(n.name));
   const loco = one(/^Locomotive$/);
@@ -215,12 +219,14 @@ if (process.argv[1] && process.argv[1].endsWith('measure-train.mjs')) {
   const nose = trainBox[0][0] - x0, tail = trainBox[1][0] - x0; // the body's ends in s (the nose is in front of the front axle: s < 0)
   console.log(`RAME = { nose: ${r2(nose)}, rear: ${r2(tail)} }`);
   console.log(`WHEEL_RADIUS = ${r2(radius)}`);
+  console.log(`LOCO_AXLE_X = ${r2(x0)}  // model x of the front axle (s = 0), the locomotive's node being at the origin`);
   const lw = [find(/^Roue_1_Droite$/, loco), find(/^Roue_2_Droite$/, loco)].map((n) => m.pos(n)[0]);
   console.log(`WHEELBASE_LOCO = ${r2(lw[1] - lw[0])}`);
-  // The quay side: the train is turned 180 degrees about the vertical to run along +x of the station (the model rolls
-  // toward -X), so the model's -Z side (Gauche) faces the station building when the visitors' side is the station
-  // model's +Z (its front, with the sign and the lamps).
-  const QUAY = 'Gauche';
+  // The quay side: on the map (x east, y south = the 3D z) the station's building is on the left of the rame
+  // running along +x local (-y local). Turned to run that way (rotation.y = pi about the vertical: the model rolls
+  // toward -X), the model's +Z side goes to -y: Droite (z > 0) faces the building. (Exiting_Car moves the driver
+  // toward his left, seated facing -X: toward +Z too.)
+  const QUAY = 'Droite';
   console.log(`QUAY_SIDE = '${QUAY}'`);
   const vehs = vehicles.map((v) => {
     const wheelsAt = [1, 2].map((k) => s(m.pos(find(new RegExp(`^Roue_${k}_Droite`), v))[0]));
@@ -230,10 +236,12 @@ if (process.argv[1] && process.argv[1].endsWith('measure-train.mjs')) {
     const bb = m.meshBox(find(/Bois des banquettes/, v));
     const seats = [];
     if (v !== loco) {
-      // two benches along the sides, 0.5 m deep; a seat every 0.5 m, 0.1 m of rail kept at each end
-      const len = bb[1][0] - bb[0][0] - 0.2;
-      const n = Math.floor(len / 0.5);
-      for (let i = 0; i < n; i++) for (const z of [-BENCH_Z, BENCH_Z]) seats.push({ x: s(bb[0][0] + 0.1 + (len / n) * (i + 0.5)), y: bb[1][1], z });
+      // rows of benches across the wagon, facing forward (-X), each with its backrest behind it (Bois des dossiers:
+      // one cluster of x per row) and one place on each side of the middle gap; the hips SEAT_BACK in front of it
+      const xs = backrestXs(find(/Bois des dossiers/, v)).sort((a, b) => a - b);
+      const rows = [];
+      for (const x of xs) if (!rows.length || x - rows[rows.length - 1].max > 0.3) rows.push({ min: x, max: x }); else rows[rows.length - 1].max = x;
+      for (const r of rows) for (const z of [-BENCH_Z, BENCH_Z]) seats.push({ x: s(r.min - SEAT_BACK), y: bb[1][1], z });
     }
     return { name: v.name, front, rear, axleFront: wheelsAt[0], axleRear: wheelsAt[1], board: { x: s(m.pos(board)[0]), z: m.pos(board)[2] }, seats, bench: bb };
   });

@@ -33,7 +33,7 @@
 // 'exiting' (DRIVER.exitSec: out of service, the rame at the quay) -> 'walkingIn' -> 'home'. He walks at
 // DRIVER.walkSpeed between the station's door (driverHome) and the locomotive's cab door at the quay (cabDoor).
 import { BALANCE } from '../config/balance.js';
-import { STATION, VEHICLES, RAME, WHEEL_RADIUS, WHEELBASE_LOCO, DRIVER } from './train-model.js';
+import { STATION, VEHICLES, RAME, WHEEL_RADIUS, WHEELBASE_LOCO, DRIVER, LOCO_AXLE_X } from './train-model.js';
 import { buildCurve, tileAtS, stationLayout, TILE_M as TILE } from './train-track.js';
 import { quayStep, seenStep, alight, releaseQueue, dropGone, dangerTiles } from './train.js';
 
@@ -345,27 +345,28 @@ export function driverHome(train) {
   return { x: c.tx, y: c.ty };
 }
 
-// The locomotive's cab door (DRIVER.door, on the quay side) of the rame at the quay, in tiles. Its body runs from its
-// rear axle to its front one (consistPose); with no loop, along the quay.
+// A point of a vehicle of the rame, in tiles: `along` metres behind its front axle (the pose of consistPose: { x, y,
+// dir }), `across` metres along the model's +Z (Droite, the quay side). The model's -X points along `dir` and its +Z
+// to the right of it on the map (dir - pi/2: -y local at the quay, the building's side), as the 3D view turns it
+// (src/render3d/train3d.js modelYaw).
+export function vehiclePoint(pose, along, across) {
+  const c = Math.cos(pose.dir), s = Math.sin(pose.dir);
+  return { x: pose.x + (-c * along + s * across) / TILE, y: pose.y + (-s * along - c * across) / TILE };
+}
+
+// The locomotive's cab door (DRIVER.door, in its model's frame, on the quay side) of the rame at the quay, in tiles.
+// Its body runs from its rear axle to its front one (consistPose); with no loop, along the quay.
 export function cabDoor(train) {
   const shape = shapeOf(train);
-  let f, dir;
-  if (shape) {
-    const p = consistPose(shape.curve, STATION.stopS)[0];
-    f = p;
-    dir = p.dir;
-  } else {
+  let pose;
+  if (shape) pose = consistPose(shape.curve, STATION.stopS)[0];
+  else {
     const q = stationLayout(train.station).quay;
-    dir = Math.atan2(q[1].ty - q[0].ty, q[1].tx - q[0].tx);
+    const dir = Math.atan2(q[1].ty - q[0].ty, q[1].tx - q[0].tx);
     const u = STATION.stopS / TILE - 0.5; // s = 0 is the entry edge of the first quay tile
-    f = { x: q[0].tx + Math.cos(dir) * u, y: q[0].ty + Math.sin(dir) * u };
+    pose = { x: q[0].tx + Math.cos(dir) * u, y: q[0].ty + Math.sin(dir) * u, dir };
   }
-  // model x: toward the rear; model -z (QUAY_SIDE): to the right of the heading turned back, toward the building
-  const back = DRIVER.door.x / TILE, side = -DRIVER.door.z / TILE;
-  return {
-    x: f.x - Math.cos(dir) * back + Math.sin(dir) * side,
-    y: f.y - Math.sin(dir) * back - Math.cos(dir) * side,
-  };
+  return vehiclePoint(pose, DRIVER.door.x - LOCO_AXLE_X, DRIVER.door.z);
 }
 
 // Moves the driver toward `to` at DRIVER.walkSpeed; true once there.

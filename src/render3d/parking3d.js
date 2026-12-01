@@ -12,7 +12,7 @@ const PAINTS = [0xb3261e, 0x2f5d3a, 0x9aa0a6, 0x1d1f22, 0x22355e, 0xd8cdb4, 0xee
 const WHEEL_RADIUS = 0.33; // m (about: the models' wheels are 0.5 to 0.66 m across)
 
 // A dark asphalt with grain, drawn once.
-function asphaltTexture() {
+export function asphaltTexture() {
   const S = 256, c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d');
