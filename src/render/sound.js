@@ -10,6 +10,7 @@ const MAX_VOICES = 8;
 const MIN_GAP_MS = {
   step: 70, grind: 400, clack: 120, slam: 600, rumble: 1500, pebbles: 250, beat: 90,
   pad: 60, snowStep: 60, breath: 1200, snore: 1500, roar: 1500, flame: 2000, happy: 1200, grunt: 800, furRub: 250,
+  horn: 1500, bell: 1500,
 };
 
 export class Sounds {
@@ -297,6 +298,48 @@ export class Sounds {
   furRub(out, t) {
     this.hiss(out, t, 0.35, 0.12, 'bandpass', 3200, 0.9, 0.08);
     return 0.4;
+  }
+
+  // the Petit Train's horn: two short toots of a two-note reed horn
+  horn(out, t) {
+    for (const [at, dur] of [[0, 0.22], [0.32, 0.5]]) {
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 1400;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + at);
+      g.gain.exponentialRampToValueAtTime(0.18, t + at + 0.03);
+      g.gain.setValueAtTime(0.18, t + at + dur - 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
+      f.connect(g).connect(out);
+      for (const freq of [311, 392]) {
+        const o = this.ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = freq * (0.99 + Math.random() * 0.02);
+        o.connect(f);
+        o.start(t + at);
+        o.stop(t + at + dur + 0.05);
+      }
+    }
+    return 0.9;
+  }
+
+  // a warning bell (the Petit Train stops: a monster on the loose near its track)
+  bell(out, t) {
+    for (const at of [0, 0.35, 0.7]) {
+      for (const [freq, vol] of [[880, 0.22], [2200, 0.06]]) {
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.frequency.value = freq;
+        g.gain.setValueAtTime(0.0001, t + at);
+        g.gain.exponentialRampToValueAtTime(vol, t + at + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.32);
+        o.connect(g).connect(out);
+        o.start(t + at);
+        o.stop(t + at + 0.36);
+      }
+    }
+    return 1.1;
   }
 
   // a stone fist against a stone chest

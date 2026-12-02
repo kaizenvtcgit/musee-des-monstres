@@ -137,17 +137,27 @@ export class Builder {
     return false;
   }
 
+  // Could the station go there? { ok } or { ok: false, reason, bad: [{tx, ty}] (its tiles at fault) } (also the
+  // tool's preview, src/render/GameScene.js).
+  checkStation(tx, ty, rot = 0) {
+    if (this.trains.size) return { ok: false, reason: 'hasStation', bad: [] };
+    const st = stationLayout({ x0: tx, y0: ty, rot: turns(rot ?? 0) });
+    const out = st.tiles.filter((c) => !this.grid.inBounds(c.tx, c.ty));
+    if (out.length) return { ok: false, reason: 'outOfBounds', bad: out };
+    const taken = st.tiles.filter((c) => !this.grid.isFree(c.tx, c.ty) || this.isBlocked(c.tx, c.ty) || this.isStairFoot(c.tx, c.ty));
+    if (taken.length) return { ok: false, reason: 'occupied', bad: taken };
+    const a = st.access;
+    const at = this.grid.getTile(a.tx, a.ty);
+    if (!at || !this.grid.isPath(a.tx, a.ty) || at.occupant !== null || at.axis) return { ok: false, reason: 'stationNoPath', bad: [a] };
+    return { ok: true, bad: [] };
+  }
+
   // The station of the Petit Train, its anchor on (tx, ty), turned by `rot` quarter turns (src/sim/train-track.js
   // stationLayout). One only; its access tile (the one in front of the building) must be a path.
   placeStation(tx, ty, rot = 0) {
-    if (this.trains.size) return fail('hasStation');
     rot = turns(rot ?? 0);
-    const st = stationLayout({ x0: tx, y0: ty, rot });
-    if (st.tiles.some((c) => !this.grid.inBounds(c.tx, c.ty))) return fail('outOfBounds');
-    if (st.tiles.some((c) => !this.grid.isFree(c.tx, c.ty) || this.isBlocked(c.tx, c.ty) || this.isStairFoot(c.tx, c.ty))) return fail('occupied');
-    const a = st.access;
-    const at = this.grid.getTile(a.tx, a.ty);
-    if (!this.grid.isPath(a.tx, a.ty) || at.occupant !== null || at.axis) return fail('stationNoPath');
+    const c = this.checkStation(tx, ty, rot);
+    if (!c.ok) return fail(c.reason);
     const price = BALANCE.trainStationCost;
     if (!this.wallet.spend(price)) return fail('noMoney');
     const id = `train${this.nextId++}`;
@@ -178,7 +188,8 @@ export class Builder {
   }
 
   // An observation point on a straight tile of the track, against an enclosure.
-  placeViewpoint(tx, ty) {
+  // Could an observation point go there? { ok, train } or { ok: false, reason } (also the tool's preview).
+  checkViewpoint(tx, ty) {
     const train = this.trainAt(tx, ty);
     const i = train ? train.tiles.findIndex((c) => c.tx === tx && c.ty === ty) : -1;
     if (i < 0) return fail('viewpointNoTrack');
@@ -187,6 +198,13 @@ export class Builder {
     const beside = this.grid.neighbors4(tx, ty).some((n) => [...this.enclosures.values()].some((e) => containsTile(e, n.tx, n.ty)));
     if (!beside) return fail('viewpointNoEnclosure');
     if (!atQuay(train)) return fail('trackBusy');
+    return { ok: true, train };
+  }
+
+  placeViewpoint(tx, ty) {
+    const c = this.checkViewpoint(tx, ty);
+    if (!c.ok) return c;
+    const train = c.train;
     const price = BALANCE.trainViewpointCost;
     if (!this.wallet.spend(price)) return fail('noMoney');
     train.viewpoints.push({ tx, ty, price });

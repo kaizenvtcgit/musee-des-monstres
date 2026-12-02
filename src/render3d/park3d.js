@@ -424,6 +424,12 @@ class Park3D {
     return this.park.thingPortrait(key);
   }
 
+  // Looks at the tile (tx, ty) from above (the "Voir le bout de la voie" button of the station's card).
+  lookAtTile(tx, ty) {
+    if (this.mode !== 'top') this.setMode('top');
+    this.modes.top.target.set(tx * T, 0, ty * T);
+  }
+
   toggleWalk() {
     this.setMode(this.mode === 'walk' ? 'top' : 'walk');
   }

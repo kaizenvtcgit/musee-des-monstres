@@ -28,6 +28,8 @@ import { checkPlatform, platformLayout, autoPlatformRot, layoutOf } from '../sim
 import { checkLabyrinth, labyrinthLayout, autoLabyrinthRot } from '../sim/labyrinth.js';
 import { showKraken, FEEDING_PHASES } from './feedingshow.js';
 import { checkZipline, ziplineGeometry, groundAltitude } from '../sim/zipline.js';
+import { stationLayout, checkTrace, isClosed, buildCurve } from '../sim/train-track.js';
+import { atQuay } from '../sim/train.js';
 
 // The car park tool: the car park is centred on the pointed column (it always sits against the park).
 const parkingX = (tile) => Math.round(tile.tx - (PARKING_W - 1) / 2);
@@ -75,6 +77,7 @@ export class GameScene extends Phaser.Scene {
     this.dragStart = null;
     this.pathStart = null;
     this.ziplineStart = null;
+    this.trackTrace = null;
     this.orient = null;
   }
 
@@ -90,9 +93,28 @@ export class GameScene extends Phaser.Scene {
 
   update(time, delta) {
     this.world.tick(Math.min(delta / 1000, 1));
-    for (const e of this.world.events.splice(0)) this.ui.onEvent(e);
+    for (const e of this.world.events.splice(0)) {
+      this.eventSound(e);
+      this.ui.onEvent(e);
+    }
     this.syncEntities(time, Math.min(delta / 1000, 0.1) * this.world.speed);
     this.ui.update();
+  }
+
+  // The sounds of the Petit Train's events (their banners: ui.onEvent): the horn where the rame is, a bell when it
+  // stops for an escaped monster.
+  eventSound(e) {
+    if (!['trainHorn', 'trainSuspended', 'trainResumed'].includes(e.type)) return;
+    const train = this.world.builder.trains.get(e.id);
+    if (!train) return;
+    const q = stationLayout(train.station).quay;
+    let at = { x: (q[0].tx + q[q.length - 1].tx) / 2, y: (q[0].ty + q[q.length - 1].ty) / 2 };
+    const curve = buildCurve(train);
+    if (curve) {
+      const p = curve.at(train.run.s);
+      at = { x: p.x, y: p.y };
+    }
+    this.sounds.play(e.type === 'trainSuspended' ? 'bell' : 'horn', at);
   }
 
   // Stroll of an enclosed monster (src/render/wander.js): walk to a free spot,
@@ -451,6 +473,7 @@ export class GameScene extends Phaser.Scene {
     if (this.tool.type === 'enclosure') this.dragStart = tile;
     if (this.tool.type === 'path') this.pathStart = tile; // a straight path, laid when let go
     if (this.tool.type === 'bridge') this.bridgeTrace = [{ tx: tile.tx, ty: tile.ty }]; // drawn tile by tile
+    if (this.tool.type === 'trainTrack') this.trackTrace = this.trackStart(tile); // drawn tile by tile, from its end
   }
 
   // pointer over a tile (`leftDown`: the left button is held). The start of a path being dragged is kept
@@ -458,6 +481,7 @@ export class GameScene extends Phaser.Scene {
   // right after toolDown, with leftDown false.
   toolMove(tile, leftDown) {
     if (this.tool.type === 'bridge' && leftDown && this.bridgeTrace) this.bridgeTrace = traceToward(this.bridgeTrace, tile);
+    if (this.tool.type === 'trainTrack' && leftDown && this.trackTrace) this.trackTrace = traceToward(this.trackTrace, tile);
     if (this.orient && leftDown) {
       // dragged off the tile pressed: it faces that way (the side the pointer is on, up, down, left or right)
       const dx = tile.tx - this.orient.at.tx, dy = tile.ty - this.orient.at.ty;
@@ -473,6 +497,7 @@ export class GameScene extends Phaser.Scene {
     this.dragStart = null;
     this.pathStart = null;
     this.bridgeTrace = null;
+    this.trackTrace = null;
     this.ui.hint(null);
   }
 
@@ -551,6 +576,37 @@ export class GameScene extends Phaser.Scene {
         }
         break;
       }
+      case 'trainStation': {
+        // the Petit Train's station (src/sim/train-track.js stationLayout); then on to its track
+        const r = this.report(b.placeStation(tile.tx, tile.ty, this.placeTurns(tile)));
+        if (r.ok) {
+          this.ui.toast(tr('train.stationPlaced'), 'good');
+          this.ui.setTool({ type: 'trainTrack' });
+        }
+        break;
+      }
+      case 'trainTrack': {
+        // the stretch dragged from the free end of the track, laid (and paid) when let go
+        const train = this.theTrain();
+        const trace = this.trackTrace ? traceToward(this.trackTrace, tile) : null;
+        this.trackTrace = null;
+        if (!train) {
+          this.ui.error('noStation');
+          break;
+        }
+        if (!trace || (!this.newTrackTiles(train, trace) && !isClosed(train))) break;
+        const r = this.report(b.extendTrack(train.id, trace));
+        if (r.ok && isClosed(train)) {
+          // the loop is closed: the circuit's card, with its state
+          this.ui.toast(tr('train.loopClosed'), 'good');
+          this.ui.setTool({ type: 'select' });
+          this.ui.select({ kind: 'train', id: train.id });
+        }
+        break;
+      }
+      case 'trainViewpoint':
+        this.report(b.placeViewpoint(tile.tx, tile.ty));
+        break;
       case 'feedingPlatform':
         // the kraken feeding platform (src/sim/feeding.js), anchored on the clicked tile
         this.report(b.placeBuilding('feedingPlatform', tile.tx, tile.ty, { rot: this.placeTurns(tile) }));
@@ -636,6 +692,11 @@ export class GameScene extends Phaser.Scene {
       this.ui.select({ kind: 'zipline', id: zip.id });
       return;
     }
+    // the Petit Train: its station (its track: by the tile, below)
+    if (hit.buildingId && world.builder.trains.has(hit.buildingId)) {
+      this.ui.select({ kind: 'train', id: hit.buildingId });
+      return;
+    }
     if (hit.buildingId) {
       const bld = world.builder.buildings.get(hit.buildingId);
       if (bld) {
@@ -649,6 +710,12 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     const t = world.grid.getTile(tile.tx, tile.ty);
+    // a tile of the station or of the track (a level crossing too)
+    const train = t && world.builder.trainAt(tile.tx, tile.ty);
+    if (train) {
+      this.ui.select({ kind: 'train', id: train.id });
+      return;
+    }
     if (!t || !t.occupant) {
       this.ui.select(null);
       return;
@@ -669,7 +736,7 @@ export class GameScene extends Phaser.Scene {
   // ---- orientation of what is placed (src/sim/facing.js): R or the "Tourner" button turns it a quarter turn
 
   // Tools whose thing can be turned.
-  static ROTATABLE = new Set(['snack', 'souvenir', 'decoration', 'decor', 'shelter', 'lectern', 'atm', 'feedingPlatform', 'labyrinth']);
+  static ROTATABLE = new Set(['snack', 'souvenir', 'decoration', 'decor', 'shelter', 'lectern', 'atm', 'feedingPlatform', 'labyrinth', 'trainStation']);
 
   // The turn it will be placed with on this tile: the one chosen, else as it comes (a stand faces the path,
   // a shelter's mouth +y; a decoration has none: null, as it comes).
@@ -680,6 +747,10 @@ export class GameScene extends Phaser.Scene {
     if (this.tool.type === 'feedingPlatform') return (tile && autoPlatformRot(this.world.builder, tile.tx, tile.ty)) ?? 0;
     // the labyrinth: the first way whose entrance and exit both find a path there (src/sim/labyrinth.js)
     if (this.tool.type === 'labyrinth') return tile ? autoLabyrinthRot(this.world.builder, tile.tx, tile.ty) : 0;
+    // the train's station: the first way it can go there (its entrance on a path), else as it comes
+    if (this.tool.type === 'trainStation') {
+      return (tile && [0, 1, 2, 3].find((q) => this.world.builder.checkStation(tile.tx, tile.ty, q).ok)) ?? 0;
+    }
     // the cash machine or a lectern on a path: its back to the edge it stands at (src/sim/pathfurniture.js)
     if (tile && PATH_FURNITURE.has(this.tool.type) && this.world.grid.isPath(tile.tx, tile.ty)) return pathFacing(this.world.builder, this.tool.type, tile.tx, tile.ty);
     if (['snack', 'souvenir', 'lectern'].includes(this.tool.type)) return tile ? faceToPath(this.world.grid, tile.tx, tile.ty, tile.tx, tile.ty) : 0;
@@ -705,7 +776,7 @@ export class GameScene extends Phaser.Scene {
     if (GameScene.ROTATABLE.has(this.tool.type) && this.world.grid.inBounds(tile.tx, tile.ty)) {
       const q = this.placeTurns(tile);
       const n = this.tool.type === 'shelter' ? BALANCE.shelterSize : 1;
-      const big = this.tool.type === 'feedingPlatform' || this.tool.type === 'labyrinth';
+      const big = ['feedingPlatform', 'labyrinth', 'trainStation'].includes(this.tool.type);
       if (q != null && !big) cells.arrow = { x: tile.tx + (n - 1) / 2, y: tile.ty + (n - 1) / 2, q, size: n };
       cells.preview = this.previewOf(tile, q, cells);
     }
@@ -742,6 +813,109 @@ export class GameScene extends Phaser.Scene {
     return cells;
   }
 
+  // ---- the Petit Train (src/sim/train.js, train-track.js)
+
+  // The circuit (one in V1), or null before its station is placed.
+  theTrain() {
+    return this.world.builder.trains.values().next().value ?? null;
+  }
+
+  // Where the track goes on from: its last tile, or (none laid yet) the station's exit, itself the first new tile.
+  trackEnd(train) {
+    return train.tiles[train.tiles.length - 1] ?? stationLayout(train.station).exit;
+  }
+
+  // The start of a stretch pressed on `tile`: from the free end when pressed next to it (else as pressed, and the
+  // preview says why it cannot start there).
+  trackStart(tile) {
+    const at = { tx: tile.tx, ty: tile.ty };
+    const train = this.theTrain();
+    if (!train) return [at];
+    const end = this.trackEnd(train);
+    if (Math.abs(end.tx - at.tx) + Math.abs(end.ty - at.ty) === 1) return [{ tx: end.tx, ty: end.ty }, at];
+    return [at];
+  }
+
+  // How many tiles of `trace` would be laid (and paid): not the end already laid it starts from.
+  newTrackTiles(train, trace) {
+    const last = train.tiles[train.tiles.length - 1];
+    return last && trace.length && trace[0].tx === last.tx && trace[0].ty === last.ty ? trace.length - 1 : trace.length;
+  }
+
+  // The track tool: before pressing, the free end to drag from (green), or the tiles that block a closed loop (red);
+  // while dragging, the stretch, green with its price, or its faulty tile red with the reason.
+  trackGhost(tile, cells) {
+    const { grid, builder } = this.world;
+    const diamondAt = (tx, ty, ok) => { if (grid.inBounds(tx, ty)) cells.push({ tx, ty, ok }); };
+    const train = this.theTrain();
+    if (!train) {
+      diamondAt(tile.tx, tile.ty, false);
+      this.ui.hint(tr('error.noStation'), true);
+      return cells;
+    }
+    if (isClosed(train)) {
+      for (const c of train.bad ?? []) diamondAt(c.tx, c.ty, false);
+      this.ui.hint(tr('error.trackClosed'), true);
+      return cells;
+    }
+    if (!this.trackTrace) {
+      const end = this.trackEnd(train);
+      diamondAt(end.tx, end.ty, true);
+      this.ui.hint(tr('train.trackHint'));
+      return cells;
+    }
+    const trace = this.trackTrace;
+    const r = checkTrace(grid, builder, train, trace);
+    for (const c of trace) diamondAt(c.tx, c.ty, r.ok || !(r.bad && r.bad.tx === c.tx && r.bad.ty === c.ty));
+    if (!r.ok) {
+      this.ui.hint(tr(`error.${r.reason}`), true);
+      return cells;
+    }
+    const n = this.newTrackTiles(train, trace), cost = n * BALANCE.trainTrackCost;
+    const entry = stationLayout(train.station).entry, last = trace[trace.length - 1];
+    const closes = last.tx === entry.tx && last.ty === entry.ty;
+    this.showCost(`${tr('cost.trainTrack', { n, cost: fmtCost(cost) })}${closes ? ` · ${tr('train.closes')}` : ''}`, cost);
+    return cells;
+  }
+
+  // The station tool: its 4 x 3 tiles and its entrance tile (on a path), green, or red where they cannot go.
+  stationGhost(tile, cells) {
+    const { grid, builder } = this.world;
+    const diamondAt = (tx, ty, ok) => { if (grid.inBounds(tx, ty)) cells.push({ tx, ty, ok }); };
+    const rot = this.placeTurns(tile);
+    const r = builder.checkStation(tile.tx, tile.ty, rot);
+    const st = stationLayout({ x0: tile.tx, y0: tile.ty, rot });
+    const bad = new Set(r.bad.map((c) => `${c.tx},${c.ty}`));
+    const all = r.reason === 'hasStation';
+    for (const c of [...st.tiles, st.access]) diamondAt(c.tx, c.ty, !all && !bad.has(`${c.tx},${c.ty}`));
+    const price = BALANCE.trainStationCost;
+    if (r.ok) this.showCost(`${tr('train.stationHint')} · ${tr('tool.price', { n: fmtCost(price) })}`, price);
+    else this.ui.hint(tr(`error.${r.reason}`), true);
+    return cells;
+  }
+
+  // The bulldozer over the Petit Train: the station takes the whole circuit with it, a track tile the track from it
+  // to its end (with the observation points on it): those tiles red, how many in the hint, with what is paid back.
+  demolishTrainGhost(tile, cells) {
+    const { grid, builder } = this.world;
+    const train = builder.trainAt(tile.tx, tile.ty);
+    const back = (n) => fmtCost(n * BALANCE.demolishRefund);
+    const pointsOn = (tiles) => train.viewpoints.filter((v) => tiles.some((c) => c.tx === v.tx && c.ty === v.ty));
+    const priceOf = (tiles) => tiles.length * BALANCE.trainTrackCost + pointsOn(tiles).reduce((n, v) => n + v.price, 0);
+    let gone, text;
+    if (grid.getTile(tile.tx, tile.ty).occupant === train.id) {
+      gone = [...stationLayout(train.station).tiles, ...train.tiles];
+      text = tr('train.demolishAll', { n: train.tiles.length, r: back(train.price + priceOf(train.tiles)) });
+    } else {
+      gone = train.tiles.slice(train.tiles.findIndex((c) => c.tx === tile.tx && c.ty === tile.ty));
+      text = tr('train.demolishTrack', { n: gone.length, r: back(priceOf(gone)) });
+    }
+    for (const c of gone) if (grid.inBounds(c.tx, c.ty)) cells.push({ tx: c.tx, ty: c.ty, ok: false });
+    this.ui.hint(atQuay(train) ? text : tr('error.trackBusy'), true);
+    this.trainDemolishHint = true;
+    return cells;
+  }
+
   // What is being placed on `tile`, turned by q, as the builder would make it (the 3D view shows it see-through,
   // src/render3d/park-scene.js showPreview); null for what has no model of its own here (enclosure decorations,
   // shelters: their tiles and arrow only).
@@ -759,6 +933,7 @@ export class GameScene extends Phaser.Scene {
       return { type, ...platformLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, inWater: !!c.inWater, ok };
     }
     if (type === 'labyrinth') return { type, ...labyrinthLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, ok };
+    if (type === 'trainStation') return { type, x0: tile.tx, y0: tile.ty, rot: q ?? 0, ok };
     return null;
   }
 
@@ -829,6 +1004,7 @@ export class GameScene extends Phaser.Scene {
       return cells;
     }
     if (type === 'zipline') return this.ziplineGhost(tile, cells);
+    if (type === 'trainTrack') return this.trackGhost(tile, cells);
     if (!grid.inBounds(tile.tx, tile.ty)) return cells;
     if (type === 'feedingPlatform') {
       // its 4 x 2 tiles, green where it can go, else red with the reason (and the tiles at fault around it)
@@ -857,6 +1033,21 @@ export class GameScene extends Phaser.Scene {
       else if (this.labyrinthHint) this.ui.hint(`${tr('labyrinth.hint')} · ${tr('tool.dragToTurn')}`);
       this.labyrinthHint = !r.ok;
       return cells;
+    }
+    if (type === 'trainStation') return this.stationGhost(tile, cells);
+    if (type === 'trainViewpoint') {
+      // on a straight of the track, against an enclosure
+      const r = this.world.builder.checkViewpoint(tile.tx, tile.ty);
+      diamondAt(tile.tx, tile.ty, r.ok);
+      const price = BALANCE.trainViewpointCost;
+      if (r.ok) this.showCost(`${tr('train.viewpointHint')} · ${tr('tool.price', { n: fmtCost(price) })}`, price);
+      else this.ui.hint(tr(`error.${r.reason}`), true);
+      return cells;
+    }
+    if (type === 'demolish' && this.world.builder.trainAt(tile.tx, tile.ty)) return this.demolishTrainGhost(tile, cells);
+    if (type === 'demolish' && this.trainDemolishHint) {
+      this.trainDemolishHint = false;
+      this.ui.hint(null);
     }
     if (type === 'demolish') {
       const t = grid.getTile(tile.tx, tile.ty);

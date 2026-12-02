@@ -15,6 +15,8 @@ import { platformEnclosure, showState, showIssue } from '../sim/feeding.js';
 import { inLabyrinth } from '../sim/labyrinth.js';
 import { eraseGame } from '../save/storage.js';
 import { geometryOf, rideProfile } from '../sim/zipline.js';
+import { SEATS_TOTAL } from '../sim/train-model.js';
+import { stationLayout, buildCurve } from '../sim/train-track.js';
 
 const TOOLS = [
   { type: 'select', label: 'tool.select', icon: 'visitor-0' },
@@ -31,9 +33,12 @@ const TOOLS = [
 ];
 
 // The Furniture menu: the garden decorations (one look each: src/render3d/park-scene.js GARDEN) and the cash
-// machine; the Snack menu: its two stands; the Activities menu: the kraken feeding platform and the labyrinth.
+// machine; the Snack menu: its two stands; the Activities menu: the kraken feeding platform, the labyrinth, the
+// zipline and the three tools of the Petit Train (its station, its track, its observation points).
 const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm', 'lectern'];
-const ACTIVITIES = ['feedingPlatform', 'labyrinth', 'zipline'];
+const TRAIN_TOOLS = ['trainStation', 'trainTrack', 'trainViewpoint'];
+const ACTIVITIES = ['feedingPlatform', 'labyrinth', 'zipline', ...TRAIN_TOOLS];
+const TRAIN_TICKET_MAX = 30; // (src/sim/world.js setTrainTicket)
 const SNACKS = ['waffles', 'grill'];
 
 const NEW_GAME_CONFIRM_MS = 3000;
@@ -157,7 +162,7 @@ class UI {
     if (DECOR_TOOLS.includes(tool.type)) active = 'decoration';
     if (['pickFurniture', 'decoration', 'atm', 'lectern'].includes(tool.type)) active = 'furniture';
     if (tool.type === 'pickSnack') active = 'snack';
-    if (['pickActivity', 'feedingPlatform', 'labyrinth', 'zipline'].includes(tool.type)) active = 'activity';
+    if (['pickActivity', 'feedingPlatform', 'labyrinth', 'zipline', ...TRAIN_TOOLS].includes(tool.type)) active = 'activity';
     // the Furniture, Snack and Activities menus (they close once something is chosen, like the decorations)
     const shop = tool.type === 'pickFurniture' || tool.type === 'pickSnack' || tool.type === 'pickActivity';
     this.el('shop').classList.toggle('open', shop);
@@ -181,6 +186,9 @@ class UI {
     if (tool.type === 'feedingPlatform') hint = t('feeding.hint');
     if (tool.type === 'zipline') hint = t('zipline.hintStart');
     if (tool.type === 'labyrinth') hint = t('labyrinth.hint');
+    if (tool.type === 'trainStation') hint = t('train.stationHint');
+    if (tool.type === 'trainTrack') hint = t('train.trackHint');
+    if (tool.type === 'trainViewpoint') hint = t('train.viewpointHint');
     if (tool.type === 'snack' && tool.look) hint = t('furniture.hint', { name: t(`snack.${tool.look}`) });
     if (tool.type === 'decor') hint = t('decor.hint', { habitat: t(`habitat.${tool.habitat}`).toLowerCase(), name: t(`decor.${tool.decor}`) });
     if (tool.type === 'snack' && tool.variant) hint = t('stand.hint', { name: t(`stand.${tool.variant}`) });
@@ -263,20 +271,28 @@ class UI {
     const snack = this.tool.type === 'pickSnack', activity = this.tool.type === 'pickActivity';
     const keys = snack ? SNACKS : activity ? ACTIVITIES : FURNITURE;
     this.shopMissing = false;
-    const PRICES = { atm: BALANCE.atmCost, lectern: BALANCE.lecternCost, feedingPlatform: BALANCE.feedingShowCost, labyrinth: BALANCE.labyrinthCost, zipline: BALANCE.ziplineCost };
+    const PRICES = {
+      atm: BALANCE.atmCost, lectern: BALANCE.lecternCost, feedingPlatform: BALANCE.feedingShowCost, labyrinth: BALANCE.labyrinthCost,
+      zipline: BALANCE.ziplineCost, trainStation: BALANCE.trainStationCost, trainViewpoint: BALANCE.trainViewpointCost,
+    };
     const HELP = {
       atm: () => t('atm.effect', { n: Math.round((BALANCE.atmSpendBonus - 1) * 100) }),
       lectern: () => t('lectern.help'), feedingPlatform: () => t('feeding.help'), labyrinth: () => t('labyrinth.help'),
       zipline: () => t('zipline.help'),
+      trainStation: () => t('train.stationHelp'), trainTrack: () => t('train.trackHelp'), trainViewpoint: () => t('train.viewpointHelp'),
     };
+    // (no 3D picture of the track nor of an observation point: a drawing)
+    const DRAWN = { trainTrack: 'tile-path', trainViewpoint: 'activity' };
     const item = (k) => {
-      const pic = this.view3d?.thingPortrait(k);
+      const pic = DRAWN[k] ? this.img(DRAWN[k]) : this.view3d?.thingPortrait(k);
       if (!pic) this.shopMissing = true;
-      const name = snack ? t(`snack.${k}`) : activity ? t(`activity.${k}`) : t(`furniture.${k}`);
+      const name = snack ? t(`snack.${k}`) : activity ? t(TRAIN_TOOLS.includes(k) ? `tool.${k}` : `activity.${k}`) : t(`furniture.${k}`);
       const price = snack ? BALANCE.snackCost : PRICES[k] ?? BALANCE.decorationCost;
+      // (the track: its price per tile)
+      const priceText = k === 'trainTrack' ? t('tool.perTile', { n: BALANCE.trainTrackCost }) : t('tool.price', { n: price });
       const help = snack ? t('snack.help') : HELP[k]?.() ?? t('decor.gardenHelp');
       const fallback = snack ? 'snack' : activity ? 'activity' : k === 'atm' ? 'atm' : 'decoration';
-      return `<button data-thing="${k}" title="${esc(help)}"><img src="${pic ?? this.img(fallback)}"><small>${esc(name)}</small><small class="price">${esc(t('tool.price', { n: price }))}</small></button>`;
+      return `<button data-thing="${k}" title="${esc(help)}"><img src="${pic ?? this.img(fallback)}"><small>${esc(name)}</small><small class="price">${esc(priceText)}</small></button>`;
     };
     const title = snack ? 'snack.title' : activity ? 'activity.title' : 'furniture.title';
     const html = `<h4>${esc(t(title))}</h4><div class="items">${keys.map(item).join('')}</div>`;
@@ -289,7 +305,7 @@ class UI {
     const k = btn.dataset.thing;
     // a snack: one of the stands of src/config/stands.js (its vendor, its fire), picked by its look
     if (SNACKS.includes(k)) this.setTool({ type: 'snack', look: k, variant: standOf({ look: k }).id });
-    else if (['atm', 'lectern', 'feedingPlatform', 'labyrinth', 'zipline'].includes(k)) this.setTool({ type: k });
+    else if (['atm', 'lectern', 'feedingPlatform', 'labyrinth', 'zipline', ...TRAIN_TOOLS].includes(k)) this.setTool({ type: k });
     else this.setTool({ type: 'decoration', look: k });
   }
 
@@ -498,6 +514,7 @@ class UI {
     }
 
     if (sel.kind === 'zipline') return this.ziplineCard(sel, close);
+    if (sel.kind === 'train') return this.trainCard(sel, close);
     if (sel.kind === 'parking') {
       const p = w.parking;
       if (!p) return null;
@@ -655,6 +672,96 @@ class UI {
       <div class="row"><button data-action="demolishZipline" data-id="${z.id}">${esc(t('zipline.demolish', { n: Math.round(z.price * BALANCE.demolishRefund) }))}</button></div>`;
   }
 
+  // The card of the Petit Train (src/sim/train.js), opened from its station or its track: its state, its loop, its
+  // settings (seats sold per tour, ticket), its queue, its last tours, and a warning when it cuts the park in two.
+  trainCard(sel, close) {
+    const w = this.world;
+    const train = w.builder.trains.get(sel.id);
+    if (!train) return null;
+    const rows = [];
+    const status = train.status ?? 'incomplete';
+    const color = status === 'running' ? '' : ' style="color:var(--bad)"';
+    rows.push(`<div class="row"${color}><b>${esc(t(`train.status.${status}`))}</b></div>`);
+    rows.push(`<div class="row muted">${esc(t(`train.statusHelp.${status}`))}</div>`);
+    if (status === 'incomplete') rows.push(`<div class="row"><button data-action="trainEnd" data-id="${train.id}">${esc(t('train.seeEnd'))}</button></div>`);
+    if (status === 'blocked' && train.bad?.[0]) {
+      rows.push(`<div class="row muted">${esc(t(`error.${train.bad[0].reason}`))}</div>`);
+      rows.push(`<div class="row"><button data-action="trainBad" data-id="${train.id}">${esc(t('train.seeProblem'))}</button></div>`);
+    }
+    rows.push(`<div class="row">${esc(t('train.length', { m: Math.round(this.trainLength(train)) }))} · ${esc(t('train.viewpoints', { n: train.viewpoints.length }))}</div>`);
+    const step = (action, d, off) => `<button data-action="${action}" data-id="${train.id}" data-d="${d}"${off ? ' disabled' : ''}>${d < 0 ? '−' : '+'}</button>`;
+    rows.push(`<div class="row">${step('trainSeats', -1, train.capacity <= 1)} ${esc(t('train.capacity', { n: train.capacity, max: SEATS_TOTAL }))} ${step('trainSeats', 1, train.capacity >= SEATS_TOTAL)}</div>`);
+    rows.push(`<div class="row">${step('trainTicket', -1, train.ticketPrice <= 0)} ${esc(t('train.ticket', { n: train.ticketPrice }))} ${step('trainTicket', 1, train.ticketPrice >= TRAIN_TICKET_MAX)}</div>`);
+    rows.push(`<div class="row">${esc(t('train.queue', { n: train.queue.length, max: BALANCE.trainQueueMax }))}</div>`);
+    if (train.stats.length) {
+      rows.push(`<div class="row"><b>${esc(t('train.lastTours'))}</b></div>`);
+      for (const s of train.stats) {
+        const g = Math.round(s.avgGain * 100);
+        rows.push(`<div class="row">${esc(t('train.tour', { riders: s.riders, seen: s.monstersSeen, gain: `${g > 0 ? '+' : ''}${g}` }))}</div>`);
+      }
+    } else rows.push(`<div class="row muted">${esc(t('train.noTours'))}</div>`);
+    if (this.trainCutsPark()) rows.push(`<div class="row" style="color:var(--bad)">${esc(t('train.cutOff'))}</div>`);
+    const paid = train.price + train.tiles.length * BALANCE.trainTrackCost + train.viewpoints.reduce((n, v) => n + v.price, 0);
+    rows.push(`<div class="row"><button data-action="demolishTrain" data-id="${train.id}">${esc(t('train.demolish', { n: fmt(paid * BALANCE.demolishRefund) }))}</button></div>`);
+    return `${close}<h3><img class="portrait" src="${this.view3d?.thingPortrait('trainStation') ?? this.img('activity')}">${esc(t('train.title'))}</h3>${rows.join('')}`;
+  }
+
+  // The length of the loop in metres (closed: its curve; open: the quay and the track laid, 2.5 m a tile).
+  trainLength(train) {
+    this.trainLengths ??= new WeakMap(); // (worked out again when the track changes)
+    const key = `${train.tiles.length}`;
+    const hit = this.trainLengths.get(train);
+    if (hit?.key === key) return hit.m;
+    const curve = buildCurve(train);
+    const m = curve ? curve.length : (stationLayout(train.station).quay.length + train.tiles.length) * 2.5;
+    this.trainLengths.set(train, { key, m });
+    return m;
+  }
+
+  // Whether an enclosure or a building can no longer be reached on foot from the entrance because of the track (it
+  // would be if the track's tiles could be walked on): a path drawn over the track makes a level crossing there.
+  // Worked out again only when the map changes.
+  trainCutsPark() {
+    const w = this.world;
+    if (this.cutCheck?.version === w.grid.version) return this.cutCheck.cut;
+    const { grid } = w;
+    const flood = (overTrack) => {
+      const seen = new Set();
+      const key = (tx, ty) => ty * grid.w + tx;
+      const todo = [{ tx: w.entrance.tx, ty: w.entrance.ty }];
+      seen.add(key(w.entrance.tx, w.entrance.ty));
+      while (todo.length) {
+        const c = todo.pop();
+        for (const n of grid.neighbors4(c.tx, c.ty)) {
+          const k = key(n.tx, n.ty);
+          if (seen.has(k)) continue;
+          const t = grid.getTile(n.tx, n.ty);
+          if (!grid.isWalkable(n.tx, n.ty) && !(overTrack && t.track && t.occupant === null)) continue;
+          seen.add(k);
+          todo.push(n);
+        }
+      }
+      return (tx, ty) => seen.has(key(tx, ty));
+    };
+    const now = flood(false), without = flood(true);
+    const places = [...w.builder.enclosures.values(), ...[...w.builder.buildings.values()].filter((b) => !b.onPath)];
+    const cut = places.some((p) => {
+      const near = this.pathsAround(p.x0, p.y0, p.x1, p.y1);
+      return near.some((c) => without(c.tx, c.ty)) && !near.some((c) => now(c.tx, c.ty));
+    });
+    this.cutCheck = { version: w.grid.version, cut };
+    return cut;
+  }
+
+  // The walkable tiles along the sides of the rectangle x0..x1, y0..y1.
+  pathsAround(x0, y0, x1, y1) {
+    const { grid } = this.world;
+    const out = [];
+    for (let x = x0; x <= x1; x++) out.push({ tx: x, ty: y0 - 1 }, { tx: x, ty: y1 + 1 });
+    for (let y = y0; y <= y1; y++) out.push({ tx: x0 - 1, ty: y }, { tx: x1 + 1, ty: y });
+    return out.filter((c) => grid.isWalkable(c.tx, c.ty));
+  }
+
   // 80 -> "1 min 20", 45 -> "45 s".
   feedingDelay(sec) {
     const s = Math.ceil(sec);
@@ -717,6 +824,22 @@ class UI {
     if (action === 'demolishZipline') {
       w.builder.removeZipline(id);
       this.selection = null;
+    }
+    if (action === 'demolishTrain') {
+      // (by its station's tile, as the bulldozer: refused while the rame is out on the track)
+      const st = w.builder.trains.get(id)?.station;
+      const r = st ? w.builder.demolish(st.x0, st.y0) : { ok: false, reason: 'nothing' };
+      if (r.ok) this.selection = null;
+      else this.error(r.reason);
+    }
+    if (action === 'trainSeats') w.setTrainCapacity(id, (w.builder.trains.get(id)?.capacity ?? 1) + Number(btn.dataset.d));
+    if (action === 'trainTicket') w.setTrainTicket(id, (w.builder.trains.get(id)?.ticketPrice ?? 0) + Number(btn.dataset.d));
+    if (action === 'trainEnd' || action === 'trainBad') {
+      // the camera over the free end of the track, or over what blocks the loop
+      const train = w.builder.trains.get(id);
+      const end = train && (train.tiles[train.tiles.length - 1] ?? stationLayout(train.station).exit);
+      const at = action === 'trainBad' ? train?.bad?.[0] : end;
+      if (at) this.view3d?.lookAtTile(at.tx, at.ty);
     }
     if (action === 'demolishParking') {
       w.demolishParking();
@@ -807,6 +930,9 @@ class UI {
     if (e.type === 'objective') this.toast(t('event.objective', { name: t(`objective.${e.id}`) }), 'good');
     if (e.type === 'laid') this.toast(t('event.laid', { name: name(e.speciesId) }), 'good');
     if (e.type === 'caught') this.toast(t('event.caught', { name: name(e.speciesId) }), 'good');
+    // the Petit Train stops for a monster on the loose near it, and goes again (their sounds: GameScene.eventSound)
+    if (e.type === 'trainSuspended') this.toast(t('train.suspended'), 'error');
+    if (e.type === 'trainResumed') this.toast(t('train.resumed'), 'good');
   }
 
   // ---- refresh -----------------------------------------------------------

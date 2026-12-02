@@ -4,6 +4,7 @@ import { BALANCE } from '../../src/config/balance.js';
 import { findPath } from '../../src/sim/pathfinding.js';
 import { stationLayout } from '../../src/sim/train-track.js';
 import { trainStatus, atQuay } from '../../src/sim/train.js';
+import { SEATS_TOTAL } from '../../src/sim/train-model.js';
 
 function rich() {
   const w = new World(1);
@@ -191,5 +192,31 @@ describe('petit train: demolishing the station', () => {
     expect(w.grid.getTile(16, 14).track).toBe(null);
     expect(b.trainAt(11, 11)).toBe(null);
     expect(b.removeTrain(id).reason).toBe('nothing');
+  });
+});
+
+describe('petit train: capacity and ticket price', () => {
+  it('setTrainCapacity keeps 1..SEATS_TOTAL, rounded', () => {
+    const { w, id, train } = withStation();
+    w.setTrainCapacity(id, 3);
+    expect(train.capacity).toBe(3);
+    w.setTrainCapacity(id, 0);
+    expect(train.capacity).toBe(1);
+    w.setTrainCapacity(id, SEATS_TOTAL + 5);
+    expect(train.capacity).toBe(SEATS_TOTAL);
+    w.setTrainCapacity(id, 2.6);
+    expect(train.capacity).toBe(3);
+    expect(w.setTrainCapacity('nope', 2).ok).toBe(false);
+  });
+
+  it('setTrainTicket keeps 0..30, rounded', () => {
+    const { w, id, train } = withStation();
+    w.setTrainTicket(id, 12);
+    expect(train.ticketPrice).toBe(12);
+    w.setTrainTicket(id, -4);
+    expect(train.ticketPrice).toBe(0);
+    w.setTrainTicket(id, 99);
+    expect(train.ticketPrice).toBe(30);
+    expect(w.setTrainTicket('nope', 2).ok).toBe(false);
   });
 });

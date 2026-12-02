@@ -693,7 +693,10 @@ export class ParkScene {
         }));
       } catch (err) { console.error(err); }
       this.model('train-station').then((m) => {
-        if (this.live(group)) group.add(buildStation(m, train.station, T));
+        if (!this.live(group)) return;
+        const st = buildStation(m, train.station, T);
+        st.userData.buildingId = train.id; // (clicked: the station's card)
+        group.add(st);
       }).catch((err) => console.error(err));
     }
     // the entrance gate (open), across the entrance path
@@ -1454,6 +1457,10 @@ export class ParkScene {
     const stand = { waffles: 'stand-kraken-waffles', grill: 'stand-dragon-grill' }[key];
     if (key === 'zipline') {
       this.ziplineKit().then((kit) => this.portraits.set(id, this.snapshot(makeTower(kit, 0), 96, 96))).catch((err) => console.error(err));
+      return null;
+    }
+    if (key === 'trainStation') {
+      this.model('train-station').then((m) => this.portraits.set(id, this.snapshot(m.scene.clone(true), 96, 96))).catch((err) => console.error(err));
       return null;
     }
     const make = stand || key === 'atm' || key === 'lectern' || key === 'feedingPlatform' || key === 'labyrinth'

@@ -13,6 +13,7 @@ import { checkObjectives, speciesOwned } from './objectives.js';
 import { sendCar, updateParking, placeParking, demolishParking } from './parking.js';
 import { layoutOf, updateFeedingShows, leaveShow } from './feeding.js';
 import { updateTrains, releaseTrain } from './train.js';
+import { SEATS_TOTAL } from './train-model.js';
 
 const MAX_VISITORS = 150;
 const MIN_SPAWN_INTERVAL = 0.5;
@@ -127,6 +128,21 @@ export class World {
 
   setTicketPrice(p) {
     this.ticketPrice = Math.max(0, Math.min(100, Math.round(p)));
+  }
+
+  // The Petit Train's settings (its station's card): the seats sold per tour (1..SEATS_TOTAL) and its ticket (0..30).
+  setTrainCapacity(id, n) {
+    const train = this.builder.trains.get(id);
+    if (!train) return { ok: false, reason: 'nothing' };
+    train.capacity = Math.max(1, Math.min(SEATS_TOTAL, Math.round(n)));
+    return { ok: true };
+  }
+
+  setTrainTicket(id, p) {
+    const train = this.builder.trains.get(id);
+    if (!train) return { ok: false, reason: 'nothing' };
+    train.ticketPrice = Math.max(0, Math.min(30, Math.round(p)));
+    return { ok: true };
   }
 
   tick(realDt) {

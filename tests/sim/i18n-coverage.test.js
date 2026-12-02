@@ -27,6 +27,28 @@ describe('French strings', () => {
     }
   });
 
+  it('train strings exist', () => {
+    const statuses = ['incomplete', 'blocked', 'suspended', 'running'];
+    for (const k of [
+      'tool.trainStation', 'tool.trainTrack', 'tool.trainViewpoint',
+      'train.stationHelp', 'train.trackHelp', 'train.viewpointHelp',
+      'train.stationHint', 'train.trackHint', 'train.viewpointHint',
+      'cost.trainTrack', 'train.closes', 'train.stationPlaced', 'train.loopClosed', 'train.demolishAll', 'train.demolishTrack',
+      'train.title', ...statuses.map((s) => `train.status.${s}`), ...statuses.map((s) => `train.statusHelp.${s}`),
+      'train.seeEnd', 'train.seeProblem', 'train.length', 'train.viewpoints', 'train.capacity', 'train.ticket', 'train.queue',
+      'train.lastTours', 'train.tour', 'train.noTours', 'train.cutOff', 'train.demolish', 'train.suspended', 'train.resumed',
+      'error.trackNotFree', 'error.trackCrossesItself', 'error.trackCornerTooTight', 'error.trackBendsTooClose', 'error.trackNotFromEnd',
+      'error.trackBusy', 'error.trackClosed', 'error.noStation', 'error.hasStation', 'error.stationNoPath',
+      'error.viewpointNotStraight', 'error.viewpointNoEnclosure', 'error.viewpointNoTrack',
+      'error.occupied', 'error.outOfBounds', 'error.noMoney', 'error.nothing',
+    ]) {
+      expect(fr[k], k).toBeTypeOf('string');
+    }
+    expect(fr['error.trackCornerTooTight']).toBe("Virage trop serré contre l'enclos");
+    expect(fr['error.trackBendsTooClose']).toBe('Virages trop rapprochés');
+    expect(fr['train.cutOff']).toContain('Tracez une allée par-dessus la voie pour créer un passage à niveau');
+  });
+
   it('no mojibake (broken accents) in strings', () => {
     for (const [k, v] of Object.entries(fr)) expect(v, k).not.toMatch(/Ã|Â|Å/);
   });
