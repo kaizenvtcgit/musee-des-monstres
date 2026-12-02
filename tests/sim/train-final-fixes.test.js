@@ -297,3 +297,71 @@ describe('fix 11: keepers on level crossings', () => {
     expect(crossed).toBe(true);
   });
 });
+
+describe('re-review A: a keeper never takes its post on the track', () => {
+  it('a keeper looking after an enclosure beside a level crossing does not stand on it: the rame does its lap', () => {
+    const { w, train, events } = world();
+    const enc = w.builder.placeEnclosure(17, 13, 19, 15, 'forest');
+    expect(enc.ok).toBe(true);
+    expect(w.builder.placePath(16, 14).ok).toBe(true);
+    expect(hireKeeper(w.keepers, w.wallet, { tx: 15, ty: 14 }).ok).toBe(true);
+    const k = w.keepers[0];
+    expect(w.assignKeeper(k.id, enc.id).ok).toBe(true);
+    // the keeper settles at its post
+    for (let i = 0; i < 300 / DT && k.careStatus !== 'watch'; i++) updateKeeper(k, w.ctx, DT);
+    expect(k.careStatus).toBe('watch');
+    expect(w.grid.getTile(k.tile.tx, k.tile.ty).track).toBeFalsy();
+    train.driver.state = 'driving';
+    train.run.phase = 'departing';
+    let arrived = false;
+    for (let i = 0; i < 300 / DT && !arrived; i++) {
+      updateTrains(w.ctx, DT, events);
+      updateKeeper(k, w.ctx, DT);
+      arrived = events.some((e) => e.type === 'trainArrived');
+    }
+    expect(arrived).toBe(true);
+  });
+});
+
+describe('re-review B: an alert during the unloading', () => {
+  it('those who finished their lap still get off once it ends: no extra lap', () => {
+    const { w, train, events } = world();
+    train.driver.state = 'driving';
+    train.run.phase = 'unloading';
+    train.run.doorsOpen = 1;
+    train.run.board = 0;
+    const a = passenger(w, train), b = passenger(w, train);
+    const m = escaped(w, 11, 6);
+    steps(w, events, 200);
+    expect(train.run.phase).toBe('idle');
+    expect(train.run.doorsOpen).toBe(0);
+    m.state = 'stored';
+    let unloaded = false;
+    for (let i = 0; i < 400 && !(a.state === 'walking' && b.state === 'walking'); i++) {
+      updateTrains(w.ctx, DT, events);
+      if (train.run.phase === 'unloading') unloaded = true;
+      expect(['running', 'departing']).not.toContain(train.run.phase);
+    }
+    expect(unloaded).toBe(true);
+    expect(a.state).toBe('walking');
+    expect(b.state).toBe('walking');
+    expect(train.run.passengers).toEqual([]);
+  });
+
+  it('the same when the alert catches the doors opening on arrival', () => {
+    const { w, train, events } = world();
+    train.driver.state = 'driving';
+    train.run.phase = 'doors';
+    train.run.doorsTo = 1;
+    train.run.doorsOpen = 0.5;
+    const a = passenger(w, train);
+    const m = escaped(w, 11, 6);
+    steps(w, events, 200);
+    m.state = 'stored';
+    for (let i = 0; i < 400 && a.state !== 'walking'; i++) {
+      updateTrains(w.ctx, DT, events);
+      expect(['running', 'departing']).not.toContain(train.run.phase);
+    }
+    expect(a.state).toBe('walking');
+  });
+});

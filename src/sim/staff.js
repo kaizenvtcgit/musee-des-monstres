@@ -194,7 +194,8 @@ function tendEnclosure(k, enclosure, ctx, dt) {
   const { grid } = ctx;
   const goalKey = `care:${enclosure.id}:${grid.version}`;
   if (!k.path || k.goalKey !== goalKey) {
-    const against = (x, y) => grid.getTile(x, y).occupant === null
+    // (never on the Petit Train's track: standing on a level crossing, it would hold the rame there for good)
+    const against = (x, y) => grid.getTile(x, y).occupant === null && !grid.getTile(x, y).track
       && grid.neighbors4(x, y).some((n) => containsTile(enclosure, n.tx, n.ty));
     k.path = findNearest(grid, k.tile, against);
     k.goalKey = goalKey;

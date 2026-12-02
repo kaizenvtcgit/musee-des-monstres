@@ -292,10 +292,12 @@ function stepTrain(train, ctx, dt, events) {
   const inService = train.status === 'running';
   const suspended = train.status === 'suspended';
   // an alert at the quay: the doors close, nobody gets on nor off, no departure. Those who got on before the lap
-  // stay aboard: once it is over the doors open on 'boarding' again (run.reopen), not on 'unloading'.
-  if (suspended && (['unloading', 'boarding'].includes(run.phase) || run.phase === 'doors')) {
-    if (run.phase === 'boarding' || run.phase === 'doors' && run.doorsTo === 0) run.reopen = 'boarding';
-    if (run.phase !== 'doors' || run.doorsTo === 1) doors(run, 0);
+  // stay aboard: once it is over the doors open on 'boarding' again (run.reopen), not on 'unloading'. (The doors
+  // closing after the boarding already carry run.reopen, set there; caught on arrival or unloading, it stays unset:
+  // those back from their lap get off.)
+  if (suspended && (['unloading', 'boarding'].includes(run.phase) || run.phase === 'doors' && run.doorsTo === 1)) {
+    if (run.phase === 'boarding') run.reopen = 'boarding';
+    doors(run, 0);
   }
   if (suspended && run.phase === 'departing') {
     run.reopen = 'boarding';
@@ -343,7 +345,10 @@ function stepTrain(train, ctx, dt, events) {
         break;
       }
       quayStep(train, ctx, dt);
-      if (readyToDepart(train, ctx) && train.driver.state === 'driving') doors(run, 0);
+      if (readyToDepart(train, ctx) && train.driver.state === 'driving') {
+        run.reopen = 'boarding'; // (an alert before the departure: back to the boarding; cleared on 'departing')
+        doors(run, 0);
+      }
       break;
     case 'departing':
       if (run.t >= DRIVER.hornSec) {
