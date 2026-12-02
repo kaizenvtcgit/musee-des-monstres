@@ -32,8 +32,11 @@ import { buildFeedingPlatform } from './feeding3d.js';
 import { ziplineKit, buildZipline, makeTower, ZiplineGhost } from './zipline3d.js';
 import { geometryOf } from '../sim/zipline.js';
 import { buildTrain3d, buildTrack, buildStation, disposeTrack } from './train3d.js';
-import { buildCurve } from '../sim/train-track.js';
+import { buildCurve, stationHeightAt, trackCutCorners, TRACK_CORNER_CUT_M } from '../sim/train-track.js';
 import { buildLabyrinth, dressLabyrinth } from './labyrinth3d.js';
+import { buildMinigolf, cashierPlace, golfPoint, serviceClip, CASHIER_MODEL, CASHIER_HEIGHT } from './minigolf3d.js';
+import { cashierState } from '../sim/minigolf.js';
+import { GOLF_POINTS } from '../config/minigolf.js';
 import { seaCave } from './seacave.js';
 import { layoutOf, platformHeightAt, showState } from '../sim/feeding.js';
 import { showKraken, keeperRoute, keeperTime } from '../render/feedingshow.js';
@@ -505,8 +508,12 @@ export class ParkScene {
     const group = (this.wallGroup = new THREE.Group());
     this.s3.add(group);
     const { grid, builder } = this.world;
-    const segs = []; // { x, z, alongX, glass }
+    const segs = []; // { x, z, rot (about the vertical: 0 along x), len, glass }
     const posts = new Map();
+    const addPost = (px, pz) => posts.set(`${px.toFixed(2)},${pz.toFixed(2)}`, [px, pz]);
+    // the corners the Petit Train turns tightly round: their wall set back across the corner (trackCutCorners)
+    const cuts = trackCutCorners(builder);
+    const CUT = TRACK_CORNER_CUT_M, CUT_POST_IN = 0.12;
     // the sides between a feeding platform's front row and its basin: open, the platform stands over the edge
     const open = new Set();
     for (const b of builder.buildings.values()) {
@@ -527,14 +534,33 @@ export class ParkScene {
           // stone where a bridge goes over the wall (its stairs end there)
           const glass = !!out && out.ground === 'path' && !out.occupant && !grid.isBridge(tx, ty);
           const x = (tx + dx / 2) * T, z = (ty + dy / 2) * T, alongX = dy !== 0;
-          segs.push({ x, z, alongX, glass });
-          // the two ends of the segment: posts
-          for (const s of [-0.5, 0.5]) {
-            const px = alongX ? x + s * T : x, pz = alongX ? z : z + s * T;
-            posts.set(`${px.toFixed(2)},${pz.toFixed(2)}`, [px, pz]);
+          // its two ends; the one on a cut corner moved back by CUT along it
+          const ends = [-0.5, 0.5].map((s) => (alongX ? [x + s * T, z] : [x, z + s * T]));
+          for (const c of cuts) {
+            if (c.tx !== tx || c.ty !== ty) continue;
+            ends.forEach((p, k) => {
+              if (Math.abs(p[0] - c.cx * T) > 1e-6 || Math.abs(p[1] - c.cy * T) > 1e-6) return;
+              const o = ends[1 - k], d = Math.hypot(o[0] - p[0], o[1] - p[1]);
+              ends[k] = [p[0] + ((o[0] - p[0]) / d) * CUT, p[1] + ((o[1] - p[1]) / d) * CUT];
+            });
+          }
+          const [a, b] = ends;
+          segs.push({ x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, rot: alongX ? 0 : Math.PI / 2, len: Math.hypot(b[0] - a[0], b[1] - a[1]), glass });
+          // the two ends of the segment: posts (one moved back from a cut corner a little into the enclosure: the
+          // wagons leave the bend right beside it)
+          for (const [k, p] of [a, b].entries()) {
+            const moved = Math.abs(p[0] - (alongX ? x + (k ? 0.5 : -0.5) * T : x)) + Math.abs(p[1] - (alongX ? z : z + (k ? 0.5 : -0.5) * T)) > 1e-6;
+            addPost(p[0] - (moved ? dx * CUT_POST_IN : 0), p[1] - (moved ? dy * CUT_POST_IN : 0));
           }
         }
       }
+    }
+    // the wall across each cut corner, between the two ends moved back
+    for (const c of cuts) {
+      const sx = Math.sign(c.tx - c.cx), sy = Math.sign(c.ty - c.cy); // toward the enclosure's tile
+      const a = [(c.cx + (sx * CUT) / T) * T, c.cy * T], b = [c.cx * T, (c.cy + (sy * CUT) / T) * T];
+      const rot = Math.atan2(-(b[1] - a[1]), b[0] - a[0]); // (a turn about the vertical: local x -> (cos, -sin))
+      segs.push({ x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, rot, len: Math.hypot(b[0] - a[0], b[1] - a[1]), glass: false });
     }
     if (!segs.length) return;
     const stoneTex = this.tex('wall'), stoneN = this.tex('wall-n', false);
@@ -562,7 +588,7 @@ export class ParkScene {
     wallGeo.translate(0, WALL_H / 2, 0);
     stoneTex.repeat.set(1.6, 1);
     const walls = inst(wallGeo, stone, segs.length);
-    segs.forEach((s, i) => set(walls, i, s.x, 0, s.z, s.alongX ? 0 : Math.PI / 2, 1, 1, 1));
+    segs.forEach((s, i) => set(walls, i, s.x, 0, s.z, s.rot, s.len / T, 1, 1));
     // posts with a cap
     const postGeo = new THREE.BoxGeometry(POST, POST_H, POST);
     postGeo.translate(0, POST_H / 2, 0);
@@ -582,30 +608,35 @@ export class ParkScene {
     const BARS = 11;
     const bars = segs.filter((s) => !s.glass);
     const glass = segs.filter((s) => s.glass);
+    // (a segment shortened, or across a cut corner: its railing shorter, its bars as far apart)
+    const span = (s) => Math.max(0.1, s.len - POST);
+    const barsOf = (s) => Math.max(2, Math.round((BARS * span(s)) / free));
+    const along = (s, o) => [s.x + Math.cos(s.rot) * o, s.z - Math.sin(s.rot) * o];
     const barGeo = new THREE.CylinderGeometry(0.022, 0.022, RAIL_TOP - WALL_H, 6);
     barGeo.translate(0, WALL_H + (RAIL_TOP - WALL_H) / 2, 0);
     const tipGeo = new THREE.ConeGeometry(0.05, 0.16, 6);
     tipGeo.translate(0, RAIL_TOP + 0.08, 0);
     const railGeo = new THREE.BoxGeometry(free, 0.05, 0.05);
-    const barI = inst(barGeo, iron, bars.length * BARS), tipI = inst(tipGeo, iron, bars.length * BARS);
+    const nBars = bars.reduce((n, s) => n + barsOf(s), 0);
+    const barI = inst(barGeo, iron, nBars), tipI = inst(tipGeo, iron, nBars);
     const railI = inst(railGeo, iron, bars.length * 2 + glass.length);
     let bi = 0, ri = 0;
     for (const s of bars) {
-      for (let k = 0; k < BARS; k++) {
-        const o = -free / 2 + (free * (k + 0.5)) / BARS;
-        const x = s.alongX ? s.x + o : s.x, z = s.alongX ? s.z : s.z + o;
+      const n = barsOf(s), w = span(s);
+      for (let k = 0; k < n; k++) {
+        const [x, z] = along(s, -w / 2 + (w * (k + 0.5)) / n);
         set(barI, bi, x, 0, z, 0, 1, 1, 1);
         set(tipI, bi++, x, 0, z, 0, 1, 1, 1);
       }
-      for (const y of [WALL_H + 0.25, RAIL_TOP - 0.2]) set(railI, ri++, s.x, y, s.z, s.alongX ? 0 : Math.PI / 2, 1, 1, 1);
+      for (const y of [WALL_H + 0.25, RAIL_TOP - 0.2]) set(railI, ri++, s.x, y, s.z, s.rot, w / free, 1, 1);
     }
     if (glass.length) {
       const paneGeo = new THREE.BoxGeometry(free, RAIL_TOP - WALL_H - 0.05, 0.03);
       paneGeo.translate(0, WALL_H + (RAIL_TOP - WALL_H) / 2, 0);
       const paneI = inst(paneGeo, glassMat, glass.length, false);
       glass.forEach((s, i) => {
-        set(paneI, i, s.x, 0, s.z, s.alongX ? 0 : Math.PI / 2, 1, 1, 1);
-        set(railI, ri++, s.x, RAIL_TOP - 0.02, s.z, s.alongX ? 0 : Math.PI / 2, 1, 1.2, 1.2);
+        set(paneI, i, s.x, 0, s.z, s.rot, span(s) / free, 1, 1);
+        set(railI, ri++, s.x, RAIL_TOP - 0.02, s.z, s.rot, span(s) / free, 1.2, 1.2);
       });
       paneI.renderOrder = 2;
     }
@@ -642,6 +673,13 @@ export class ParkScene {
       const hp = platformHeightAt(this.world.builder, p.pos.x, p.pos.y);
       this.personH.set(p.id, hp);
       return hp;
+    }
+    // at the mini-golf (src/sim/minigolf.js): up and down its hill, as its round says
+    if (p.state === 'golf') return p.golf?.h ?? 0;
+    // queuing for the Petit Train: up its station's platform, or on its entry ramp
+    if (p.state === 'queuing' && p.target?.kind === 'train') {
+      const tr = this.world.builder.trains?.get(p.target.id);
+      if (tr) return stationHeightAt(tr.station, p.pos.x, p.pos.y);
     }
     // up on a bridge, or down in a tunnel under a basin (src/sim/tunnel.js)
     const h = prev < -0.01 ? personDepth(this.world.builder.tunnels.values(), p, prev)
@@ -767,6 +805,12 @@ export class ParkScene {
       this.model('labyrinth').then((m) => {
         if (!this.live(group)) return; // rebuilt meanwhile
         group.add(buildLabyrinth(m.scene, b, T, (n, c) => this.tex(n, c)));
+      }).catch((err) => console.error(err));
+    } else if (b.type === 'minigolf') {
+      // the mini-golf of the monsters on its 9 x 7 tiles (src/render3d/minigolf3d.js); its cashier: syncGolfCashiers
+      this.model('minigolf').then((m) => {
+        if (!this.live(group)) return; // rebuilt meanwhile
+        group.add(buildMinigolf(m.scene, b, T));
       }).catch((err) => console.error(err));
     } else if (b.type === 'souvenir') {
       // the same: the edge of its roof about 2.4 m up, its dragon on top about 3.8 m
@@ -1463,6 +1507,10 @@ export class ParkScene {
       this.ziplineKit().then((kit) => this.portraits.set(id, this.snapshot(makeTower(kit, 0), 96, 96))).catch((err) => console.error(err));
       return null;
     }
+    if (key === 'minigolf') {
+      this.model('minigolf').then((m) => this.portraits.set(id, this.snapshot(m.scene.clone(true), 96, 96, new THREE.Vector3(0.3, 1, 1)))).catch((err) => console.error(err));
+      return null;
+    }
     if (key === 'trainStation') {
       this.model('train-station').then((m) => this.portraits.set(id, this.snapshot(m.scene.clone(true), 96, 96))).catch((err) => console.error(err));
       return null;
@@ -1556,7 +1604,7 @@ export class ParkScene {
   // The curve of a circuit (src/sim/train-track.js buildCurve), cached while its tiles stay the same; null while open.
   trainCurve(train) {
     this.trainCurves ??= new Map();
-    const key = `${train.station.x0},${train.station.y0},${train.station.rot}|${train.tiles.map((c) => `${c.tx},${c.ty}`).join(';')}`;
+    const key = `${train.station.x0},${train.station.y0},${train.station.rot}|${train.tiles.map((c) => `${c.tx},${c.ty}${c.tight ? 't' : ''}`).join(';')}`;
     const hit = this.trainCurves.get(train.id);
     if (hit?.key === key) return hit.curve;
     let curve = null;
@@ -1568,7 +1616,7 @@ export class ParkScene {
   // What the static parts of the circuits are drawn from: rebuilt (buildBuildings) when it changes.
   trainsKey() {
     return [...(this.world.builder.trains?.values() ?? [])]
-      .map((t) => `${t.id}:${t.station.x0},${t.station.y0},${t.station.rot}|${t.tiles.length}:${t.tiles.at(-1)?.tx},${t.tiles.at(-1)?.ty}|${t.viewpoints.map((v) => `${v.tx},${v.ty}`).join(';')}`)
+      .map((t) => `${t.id}:${t.station.x0},${t.station.y0},${t.station.rot}|${t.tiles.length}:${t.tiles.at(-1)?.tx},${t.tiles.at(-1)?.ty}:${t.tiles.filter((c) => c.tight).length}|${t.viewpoints.map((v) => `${v.tx},${v.ty}`).join(';')}`)
       .join('/');
   }
 
@@ -1611,6 +1659,14 @@ export class ParkScene {
 
   // Which way a visitor at its spot of a feeding show looks (radians, as turnTo): at the basket (null otherwise).
   showFacing(v) {
+    // at the mini-golf: on a tee toward its cup, giving its club back toward the cashier, served facing the window
+    if (v.state === 'golf' && v.golf) {
+      if (v.golf.face != null) return v.golf.face;
+      const b = v.golf.phase === 'served' && this.world.builder.buildings.get(v.target?.id);
+      if (!b) return null;
+      const c = golfPoint(b, GOLF_POINTS.cashier, 1);
+      return Math.atan2(c.x - v.pos.x, c.z - v.pos.y);
+    }
     const spot = v.state === 'watching' && v.target?.kind === 'show' ? v.target.spot : null;
     if (!spot || Math.hypot(v.pos.x - spot.x, v.pos.y - spot.y) > 0.01) return null;
     const b = this.world.builder.buildings.get(v.target.id);
@@ -1706,6 +1762,55 @@ export class ParkScene {
       if (seen.has(id)) continue;
       if (e.obj) this.s3.remove(e.obj);
       this.feedKeepers.delete(id);
+    }
+  }
+
+  // The cashier of each mini-golf (src/render3d/minigolf3d.js), behind the counter of its chalet: Idle; while a
+  // visitor is served at the window, Greeting, CashRegister, GiveBallAndScorecard and GivePutter in turn; while one
+  // gives its club back, CollectEquipment, turned toward it (src/sim/minigolf.js cashierState). Not clickable.
+  syncGolfCashiers(dt) {
+    this.golfCashiers ??= new Map(); // mini-golf id -> its cashier { obj, mixer, actions, current, key }
+    const px = this.focus.x, pz = this.focus.z, r = this.viewPeople;
+    const seen = new Set();
+    for (const b of this.world.builder.buildings.values()) {
+      if (b.type !== 'minigolf') continue;
+      const at = cashierPlace(b, T);
+      if (Math.hypot(at.x - px, at.z - pz) > r) continue;
+      seen.add(b.id);
+      let e = this.golfCashiers.get(b.id);
+      if (!e) {
+        e = { loading: true };
+        this.golfCashiers.set(b.id, e);
+        this.spawn(CASHIER_MODEL, CASHIER_HEIGHT).then((body) => {
+          if (this.golfCashiers.get(b.id) !== e) return;
+          Object.assign(e, body, { loading: false, key: null });
+          for (const a of Object.values(e.actions)) {
+            if (a.getClip().name !== 'Idle') { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+          }
+          this.s3.add(e.obj);
+        }).catch(() => { e.failed = true; });
+        continue;
+      }
+      if (e.loading || e.failed) continue;
+      e.obj.position.set(at.x, at.y, at.z);
+      const s = cashierState(b, this.world.visitors);
+      const name = s.serving ? serviceClip(s.elapsed) : s.collecting ? 'CollectEquipment' : 'Idle';
+      const key = `${s.visitor ?? ''}|${name}`;
+      if (key !== e.key) {
+        e.key = key;
+        if (e.current === name) e.actions[name]?.reset().play(); // (the same clip for the next visitor: again)
+        else this.play(e, name, 0.25);
+      }
+      // turned toward the visitor giving its club back, else toward the window
+      const v = s.collecting && this.world.visitors.find((x) => x.id === s.collecting);
+      const face = v ? Math.atan2(v.pos.x * T - at.x, v.pos.y * T - at.z) : at.rot;
+      this.turnTo(e, face, dt);
+      e.mixer.update(dt);
+    }
+    for (const [id, e] of this.golfCashiers) {
+      if (seen.has(id)) continue;
+      if (e.obj) this.s3.remove(e.obj);
+      this.golfCashiers.delete(id);
     }
   }
 
@@ -1835,9 +1940,50 @@ export class ParkScene {
       }).catch((err) => console.error(err));
       return;
     }
+    // a decoration or a shelter inside an enclosure: its model alone, as buildDecor draws it
+    if (spec.type === 'enclosureDecor' || spec.type === 'shelter') {
+      this.previewInEnclosure(group, spec);
+      return;
+    }
     const garden = new Map();
     this.addBuilding(group, { id: 'preview', ...spec }, { garden, lecterns: [], feedings: [], preview: true });
     this.addGarden(group, garden);
+  }
+
+  // The preview of a decoration ({ type: 'enclosureDecor', tx, ty, rot, decor, habitat }) or a shelter
+  // ({ type: 'shelter', tx, ty, rot, family, n, habitat }) being placed in an enclosure, placed as buildDecor does.
+  previewInEnclosure(group, spec) {
+    const wet = WATERS[spec.habitat] !== undefined;
+    const y = (wl) => (wet ? Math.max(-0.9, WATER_LEVEL - wl * T) : 0);
+    if (spec.type === 'shelter') {
+      const cx = spec.tx + (spec.n - 1) / 2, cy = spec.ty + (spec.n - 1) / 2;
+      const k = (SHELTER_MODEL_SCALE[spec.family] ?? 0.55) * (spec.n / 3);
+      const make = (node) => {
+        if (this.previewGroup !== group) return;
+        const obj = node ? node.clone(true) : seaCave((n, c) => this.tex(n, c));
+        obj.position.set(cx * T, y(0), cy * T);
+        obj.scale.setScalar(T * k);
+        obj.rotation.y = quarterAngle(spec.rot ?? 0);
+        group.add(obj);
+      };
+      if (spec.family === 'water') return make(null);
+      this.shelterP ??= this.model('shelters').then((m) => prepareDecor(m.scene));
+      this.shelterP.then((nodes) => {
+        const node = nodes.get(`shelter-${spec.family}`);
+        if (node) make(node);
+      }).catch((err) => console.error(err));
+      return;
+    }
+    if (!ENCLOSURE_DECOR[spec.decor]) return;
+    const v = (spec.tx * 7 + spec.ty * 13) % 2;
+    const rot = spec.rot != null ? quarterAngle(spec.rot) : v ? THREE.MathUtils.degToRad(140) : 0;
+    this.decorNodes().then((nodes) => {
+      const node = nodes.get(spec.decor);
+      if (!node || this.previewGroup !== group) return;
+      const wl = node.userData.waterline ?? 0;
+      const matrix = place(spec.tx * T, y(wl), spec.ty * T, rot, T * (DECOR_SCALE[spec.decor] ?? 1));
+      group.add(chunkedInstances(node, [{ x: spec.tx * T, z: spec.ty * T, matrix }], 40, { base: node.parent }));
+    }).catch((err) => console.error(err));
   }
 
   // An arrow on the ground, from the centre of what is being placed toward its front (cells.arrow, GameScene).
@@ -1908,6 +2054,7 @@ export class ParkScene {
     this.syncPeople(dt);
     this.syncTrains(dt);
     this.syncVendors(dt);
+    this.syncGolfCashiers(dt);
     this.syncFeeding(dt);
     for (const zg of this.ziplines3d ?? []) zg.update(this.world.time);
     this.updateLecterns();

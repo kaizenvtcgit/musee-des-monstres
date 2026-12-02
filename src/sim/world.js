@@ -236,7 +236,7 @@ export class World {
     for (let i = 0; i < queue.length; i++) {
       for (const n of grid.neighbors4(queue[i].tx, queue[i].ty)) {
         const k = key(n.tx, n.ty);
-        if (!seen.has(k) && grid.isPath(n.tx, n.ty)) { seen.add(k); queue.push(n); }
+        if (!seen.has(k) && grid.isPath(n.tx, n.ty) && !grid.isFencedTrack(n.tx, n.ty)) { seen.add(k); queue.push(n); }
       }
     }
     return shown.some((e) => builder.accessTiles(e.id).some((a) => seen.has(key(a.tx, a.ty))));

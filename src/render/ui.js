@@ -13,6 +13,7 @@ import { ROTATABLE_BUILDINGS } from '../sim/build.js';
 import { lecternEnclosure, lecternSpecies } from '../sim/lectern.js';
 import { platformEnclosure, showState, showIssue } from '../sim/feeding.js';
 import { inLabyrinth } from '../sim/labyrinth.js';
+import { onMinigolf } from '../sim/minigolf.js';
 import { eraseGame } from '../save/storage.js';
 import { geometryOf, rideProfile } from '../sim/zipline.js';
 import { SEATS_TOTAL } from '../sim/train-model.js';
@@ -34,10 +35,10 @@ const TOOLS = [
 
 // The Furniture menu: the garden decorations (one look each: src/render3d/park-scene.js GARDEN) and the cash
 // machine; the Snack menu: its two stands; the Activities menu: the kraken feeding platform, the labyrinth, the
-// zipline and the three tools of the Petit Train (its station, its track, its observation points).
+// mini-golf, the zipline and the three tools of the Petit Train (its station, its track, its observation points).
 const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm', 'lectern'];
 const TRAIN_TOOLS = ['trainStation', 'trainTrack', 'trainViewpoint'];
-const ACTIVITIES = ['feedingPlatform', 'labyrinth', 'zipline', ...TRAIN_TOOLS];
+const ACTIVITIES = ['feedingPlatform', 'labyrinth', 'minigolf', 'zipline', ...TRAIN_TOOLS];
 const TRAIN_TICKET_MAX = 30; // (src/sim/world.js setTrainTicket)
 const SNACKS = ['waffles', 'grill'];
 
@@ -164,7 +165,7 @@ class UI {
     if (DECOR_TOOLS.includes(tool.type)) active = 'decoration';
     if (['pickFurniture', 'decoration', 'atm', 'lectern'].includes(tool.type)) active = 'furniture';
     if (tool.type === 'pickSnack') active = 'snack';
-    if (['pickActivity', 'feedingPlatform', 'labyrinth', 'zipline', ...TRAIN_TOOLS].includes(tool.type)) active = 'activity';
+    if (['pickActivity', 'feedingPlatform', 'labyrinth', 'minigolf', 'zipline', ...TRAIN_TOOLS].includes(tool.type)) active = 'activity';
     // the Furniture, Snack and Activities menus (they close once something is chosen, like the decorations)
     const shop = tool.type === 'pickFurniture' || tool.type === 'pickSnack' || tool.type === 'pickActivity';
     this.el('shop').classList.toggle('open', shop);
@@ -188,6 +189,7 @@ class UI {
     if (tool.type === 'feedingPlatform') hint = t('feeding.hint');
     if (tool.type === 'zipline') hint = t('zipline.hintStart');
     if (tool.type === 'labyrinth') hint = t('labyrinth.hint');
+    if (tool.type === 'minigolf') hint = t('minigolf.hint');
     if (tool.type === 'trainStation') hint = t('train.stationHint');
     if (tool.type === 'trainTrack') hint = t('train.trackHint');
     if (tool.type === 'trainViewpoint') hint = t('train.viewpointHint');
@@ -198,6 +200,7 @@ class UI {
     // this button
     const turns = !!this.scene?.constructor.ROTATABLE?.has(tool.type);
     this.el('rotate').style.display = turns ? 'block' : 'none';
+    if (turns) this.placeAboveTool(this.el('rotate'));
     if (turns) hint = hint ? `${hint} · ${t('tool.dragToTurn')}` : t('tool.dragToTurn');
     // the Path button's little menu (path, bridge, tunnel), open just above it while choosing
     this.renderPathMenu(tool.type === 'pickPath');
@@ -244,8 +247,29 @@ class UI {
     box.style.display = open ? 'flex' : 'none';
     if (!open) return;
     const w = this.tool.width ?? 1;
+    this.placeAboveTool(box);
     box.innerHTML = `<span>${esc(t('path.width'))}</span>${[1, 2, 3].map((n) => `
       <button data-width="${n}" class="${n === w ? 'active' : ''}" title="${esc(t('path.widthHelp', { n }))}">${n}</button>`).join('')}`;
+  }
+
+  // Puts a small box of the tool being used (the path's width, the Turn button) just above its button in
+  // the toolbar, where the eye already is.
+  placeAboveTool(el) {
+    const btn = this.el('toolbar').querySelector('button.active');
+    if (!btn) return;
+    const r = btn.getBoundingClientRect(), root = this.root.getBoundingClientRect();
+    // (kept inside the screen at its edges)
+    const half = el.offsetWidth / 2 + 8;
+    const x = Math.min(Math.max(r.left + r.width / 2 - root.left, half), root.width - half);
+    el.style.left = `${x}px`;
+    let bottom = root.bottom - r.top + 14;
+    // above the hint when it is there under it (a narrow window: the hint runs across the screen)
+    const hint = this.el('hint');
+    if (hint.style.display !== 'none') {
+      const h = hint.getBoundingClientRect(), left = root.left + x - half, right = root.left + x + half;
+      if (h.left < right && h.right > left) bottom = Math.max(bottom, root.bottom - h.top + 6);
+    }
+    el.style.bottom = `${bottom}px`;
   }
 
   onPathWidth(e) {
@@ -296,11 +320,13 @@ class UI {
     this.shopMissing = false;
     const PRICES = {
       atm: BALANCE.atmCost, lectern: BALANCE.lecternCost, feedingPlatform: BALANCE.feedingShowCost, labyrinth: BALANCE.labyrinthCost,
+      minigolf: BALANCE.minigolfCost,
       zipline: BALANCE.ziplineCost, trainStation: BALANCE.trainStationCost, trainViewpoint: BALANCE.trainViewpointCost,
     };
     const HELP = {
       atm: () => t('atm.effect', { n: Math.round((BALANCE.atmSpendBonus - 1) * 100) }),
       lectern: () => t('lectern.help'), feedingPlatform: () => t('feeding.help'), labyrinth: () => t('labyrinth.help'),
+      minigolf: () => t('minigolf.help', { n: BALANCE.minigolfTicketPrice }),
       zipline: () => t('zipline.help'),
       trainStation: () => t('train.stationHelp'), trainTrack: () => t('train.trackHelp'), trainViewpoint: () => t('train.viewpointHelp'),
     };
@@ -328,7 +354,7 @@ class UI {
     const k = btn.dataset.thing;
     // a snack: one of the stands of src/config/stands.js (its vendor, its fire), picked by its look
     if (SNACKS.includes(k)) this.setTool({ type: 'snack', look: k, variant: standOf({ look: k }).id });
-    else if (['atm', 'lectern', 'feedingPlatform', 'labyrinth', 'zipline', ...TRAIN_TOOLS].includes(k)) this.setTool({ type: k });
+    else if (['atm', 'lectern', 'feedingPlatform', 'labyrinth', 'minigolf', 'zipline', ...TRAIN_TOOLS].includes(k)) this.setTool({ type: k });
     else this.setTool({ type: 'decoration', look: k });
   }
 
@@ -433,6 +459,7 @@ class UI {
   onHud(e) {
     const btn = e.target.closest('button');
     if (!btn) return;
+    if (btn.dataset.undo !== undefined) this.scene?.undoLast();
     if (btn.dataset.speed !== undefined) this.world.setSpeed(Number(btn.dataset.speed));
     if (btn.dataset.ticket) this.world.setTicketPrice(this.world.ticketPrice + Number(btn.dataset.ticket));
     if (btn.dataset.mute !== undefined && this.scene?.sounds) this.scene.sounds.setMuted(!this.scene.sounds.muted);
@@ -473,6 +500,7 @@ class UI {
     const muted = this.scene?.sounds?.muted;
     const walking = this.view3d?.mode === 'walk';
     return `<span class="saved ${saved ? 'show' : ''}" title="${esc(t('save.autosave'))}">✓ ${esc(t('save.saved'))}</span>
+      <button data-undo title="${esc(t('undo.help'))}" ${this.scene?.undo?.canUndo ? '' : 'disabled'}>${esc(t('undo.button'))}</button>
       <button data-visit title="${esc(t(walking ? 'view.top.help' : 'visit.button.help'))}">${esc(t(walking ? 'view.top' : 'visit.button'))}</button>
       <button data-mute title="${esc(t(muted ? 'sound.unmute' : 'sound.mute'))}">${muted ? '🔇' : '🔊'}</button>
       <button data-newgame class="${confirming ? 'danger' : ''}" title="${esc(t('save.newGameHelp'))}">${esc(t(confirming ? 'save.confirmNewGame' : 'save.newGame'))}</button>`;
@@ -641,6 +669,18 @@ class UI {
         <div class="row">${esc(t('labyrinth.inside', { n: inside }))}</div>
         <div class="row">${esc(t('labyrinth.done', { n: b?.visitorsDone ?? 0 }))}</div>
         <div class="row muted">${esc(t('labyrinth.minotaur'))}</div>`;
+    }
+    if (sel.kind === 'building' && sel.type === 'minigolf') {
+      // the mini-golf of the monsters (src/sim/minigolf.js): who waits at its window, who plays, who has played
+      const b = w.builder.buildings.get(sel.id);
+      const here = b ? onMinigolf(w.visitors, b) : [];
+      const playing = here.filter((v) => v.golf?.phase === 'course').length;
+      return `${close}<h3><img class="portrait" src="${this.view3d?.thingPortrait('minigolf') ?? this.img('activity')}">${esc(t('building.minigolf'))}</h3>
+        <div class="row">${esc(t('minigolf.queue', { n: here.length - playing }))}</div>
+        <div class="row">${esc(t('minigolf.playing', { n: playing }))}</div>
+        <div class="row">${esc(t('minigolf.done', { n: b?.playersDone ?? 0 }))}</div>
+        <div class="row">${esc(t('minigolf.takings', { n: b?.takings ?? 0, price: BALANCE.minigolfTicketPrice }))}</div>
+        <div class="row muted">${esc(t('minigolf.cashier'))}</div>`;
     }
     if (sel.kind === 'building' && sel.type === 'snack') {
       const b = w.builder.buildings.get(sel.id);
@@ -827,6 +867,14 @@ class UI {
   onPanel(e) {
     const btn = e.target.closest('button[data-action]');
     if (!btn) return;
+    // what changes the park can be taken back (Ctrl+Z)
+    if (['demolishZipline', 'demolishTrain', 'demolishParking', 'rotate'].includes(btn.dataset.action) && this.scene?.undo) {
+      this.scene.undo.record(() => this.panelAction(btn));
+    } else this.panelAction(btn);
+    this.refresh(true);
+  }
+
+  panelAction(btn) {
     const { action, id } = btn.dataset;
     const w = this.world;
     if (action === 'close') {
@@ -892,7 +940,6 @@ class UI {
       const r = w.builder.rotateBuilding(id);
       if (!r.ok) this.error(r.reason);
     }
-    this.refresh(true);
   }
 
   // The shelter of an enclosure, and who is in it.
@@ -938,6 +985,8 @@ class UI {
     el.style.display = text ? 'block' : 'none';
     el.classList.toggle('bad', !!text && bad);
     if (text) el.textContent = text;
+    // the boxes over the tool's button stay clear of it
+    for (const id of ['rotate', 'pathwidth']) if (this.el(id).style.display !== 'none') this.placeAboveTool(this.el(id));
   }
 
   onEvent(e) {

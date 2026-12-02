@@ -44,9 +44,9 @@ describe('French strings', () => {
     ]) {
       expect(fr[k], k).toBeTypeOf('string');
     }
-    expect(fr['error.trackCornerTooTight']).toBe("Virage trop serré contre l'enclos");
+    expect(fr['error.trackCornerTooTight']).toContain('il deviendra un virage serré');
     expect(fr['error.trackBendsTooClose']).toBe('Virages trop rapprochés');
-    expect(fr['train.cutOff']).toContain('Trace une allée par-dessus la voie pour créer un passage à niveau');
+    expect(fr['train.cutOff']).toContain('Trace une allée qui traverse la voie pour créer un passage piéton');
     // the game says « tu »; the titles of the spec
     expect(fr['train.statusHelp.incomplete']).toBe('Relie la voie à l’entrée du quai pour fermer la boucle.');
     expect(fr['train.status.blocked']).toBe('Circuit impraticable');

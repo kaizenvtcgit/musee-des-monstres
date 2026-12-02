@@ -16,15 +16,17 @@ export const QUAY_SIDE = 'Droite';
 export const LOCO_AXLE_X = -0.93;
 const quay = (name) => `Ouvrir_${name}_Porte_${QUAY_SIDE}`;
 
-// The station (models/train/gare_du_petit_train.glb): 8.18 x 4.17 m, 4.1 m high, no animation. 'scale' draws it 1.19
-// times larger so it fills w x buildingD tiles; 'd' also counts the quay-track row: the footprint is dy in
+// The station (models/train/gare_du_petit_train_refonte.glb): 9.4 x 5.9 m with its ramps, drawn at its own size (its
+// quay 9.4 m long; see buildStation, src/render3d/train3d.js); 'scale' is no longer used. 'd' also counts the quay-track row: the footprint is dy in
 // [-(d - 1), 0], dy = 0 the quay track and dy = -1, -2 (buildingD rows) the building. 'stopS': where the front axle of
 // the locomotive stops, measured from the entry end of the quay (w x 2.5 = 10 m) in the running direction, so that the
-// rame is centred on the quay. Its body trails behind the front axle along the curve: it spans [stopS - RAME.rear,
-// stopS - RAME.nose] (the nose, RAME.nose < 0, in front), 9.13 m long; with margin = (10 - 9.13) / 2 at each end,
-// stopS = 10 - margin + RAME.nose = 8.8.
+// wagons' doors face the openings of the station's railing (src/sim/train-track.js, STATION_WAYS): the first wagon's
+// (board.x 3.85) in front of Embarquement2, 0.70 m from the middle of the quay toward its entry end, so at
+// s = 5 - 0.70 = 4.30, stopS = 4.30 + 3.85 = 8.15; the second wagon's then 2.90 m further back, in front of
+// Debarquement (3.61). Its body trails behind the front axle along the curve: it spans [stopS - RAME.rear,
+// stopS - RAME.nose] (the nose, RAME.nose < 0, in front), 9.13 m long: its tail 0.22 m beyond the quay's entry end.
 // Triangles after lightening: about 73 000 for the train, 26 600 for the driver, 40 000 for the station.
-export const STATION = { w: 4, d: 3, scale: 1.19, stopS: 8.8, buildingD: 2 };
+export const STATION = { w: 4, d: 3, scale: 1.19, stopS: 8.15, buildingD: 2 };
 export const RAME = { nose: -0.76, rear: 8.37 };
 
 // board: where the boarding point (Embarquement_*) of the quay side is: x along the rame (s), z across the model

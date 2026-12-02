@@ -84,6 +84,25 @@ export function deserializeWorld(data) {
   if (!data || typeof data !== 'object') throw new Error('No save data');
   if (data.version !== SAVE_VERSION) throw new Error(`Unsupported save version ${data.version}`);
   const w = new World(1);
+  loadInto(w, data);
+  return w;
+}
+
+// The park of `w` (a world already being played: the views keep it) put back as `data` (serializeWorld of the same
+// game, a moment ago): what Undo does (src/sim/undo.js).
+export function restoreWorld(w, data) {
+  w.grid.tiles.forEach((t) => {
+    for (const k of Object.keys(t)) delete t[k];
+    Object.assign(t, { ground: 'grass', occupant: null, bridge: null, stair: null, tunnel: null, ramp: null, axis: null, platform: null, door: null, staff: false, track: null, trackAxis: null });
+  });
+  for (const k of ['enclosures', 'buildings', 'bridges', 'tunnels', 'ziplines', 'trains']) w.builder[k].clear();
+  w.monsters.clear();
+  w.visitors.length = 0;
+  w.keepers.length = 0;
+  loadInto(w, JSON.parse(JSON.stringify(data)));
+}
+
+function loadInto(w, data) {
   w.rng.setState(data.rng);
   Object.assign(w, {
     time: data.time,
@@ -153,5 +172,4 @@ export function deserializeWorld(data) {
   reserveVisitorIds(maxId(data.visitors));
   reserveKeeperIds(maxId(data.keepers));
   reserveEggIds(maxId(data.hatchery.eggs));
-  return w;
 }

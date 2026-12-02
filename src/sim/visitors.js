@@ -11,6 +11,7 @@ import { showCalled, showLeft, goToShow, leaveShow } from './feeding.js';
 import { crossingBusy } from './train-run.js';
 import { labyrinthOf, mazeRoute } from './labyrinth.js';
 import { trainOption, joinQueue } from './train.js';
+import { minigolfOf, joinMinigolf, updateGolfer } from './minigolf.js';
 
 // tiles / s (2.5 m per tile in the 3D view): a brisk walk, 1.5 m/s, and a run, 3.4 m/s, matching the stride of
 // their walk and run animations (ANIM_FPS.person, src/render/sprites.js), so their feet do not slide
@@ -42,7 +43,7 @@ export function createVisitor(entrance, variant = 0) {
     variant,
     pos: { x: entrance.tx, y: entrance.ty },
     tile: { tx: entrance.tx, ty: entrance.ty },
-    state: 'walking', // 'walking' | 'watching' | 'shopping' | 'maze' | 'fleeing' | 'leaving' | 'gone'
+    state: 'walking', // 'walking' | 'watching' | 'shopping' | 'maze' | 'golf' | 'fleeing' | 'leaving' | 'gone'
     //                   (came by car: 'arriving' from the car park to the entrance, 'toCar' back to it)
     //                   (the Petit Train, src/sim/train.js: 'queuing' at its station, 'riding' aboard, with v.ride)
     mood: 'happy', // 'happy' | 'bored' | 'hungry' | 'scared'
@@ -68,7 +69,8 @@ function carOf(v, ctx) {
 export function scare(visitor) {
   // (in the labyrinth, its high walls keep it out of reach)
   // (aboard the Petit Train, a passenger is sheltered: src/sim/train-run.js has its own alert)
-  if (visitor.state === 'gone' || visitor.state === 'fleeing' || visitor.state === 'maze' || visitor.state === 'riding') return;
+  // (at the mini-golf, src/sim/minigolf.js, its staff keeps an eye on the players: they finish their round)
+  if (['gone', 'fleeing', 'maze', 'golf', 'riding'].includes(visitor.state)) return;
   // scared in the queue of the Petit Train, it leaves it (the train drops its id) from its tile
   if (visitor.state === 'queuing') visitor.pos = { x: visitor.tile.tx, y: visitor.tile.ty };
   visitor.state = 'fleeing';
@@ -104,6 +106,12 @@ export function updateVisitor(v, ctx, dt) {
 
   if (v.state === 'maze') {
     walkMaze(v, ctx, dt);
+    updateMood(v);
+    return;
+  }
+  // at the mini-golf (src/sim/minigolf.js): waiting at its window, served, then its 12 holes
+  if (v.state === 'golf') {
+    updateGolfer(v, ctx, dt);
     updateMood(v);
     return;
   }
@@ -272,6 +280,15 @@ function chooseTarget(v, ctx) {
         if (ctx.grid.isWalkable(f.tx, f.ty)) options.push({ maze: b, tile: f, w: BALANCE.labyrinthAppeal });
       }
     }
+    // and the mini-golfs, once (their entrance on a path), fewer takers when its window has a long queue
+    if (!v.golfed) {
+      for (const b of ctx.builder.buildings.values()) {
+        if (b.type !== 'minigolf') continue;
+        const f = minigolfOf(b).footIn;
+        const waiting = b.golfQueue?.length ?? 0;
+        if (ctx.grid.isWalkable(f.tx, f.ty) && waiting < BALANCE.minigolfQueueMax) options.push({ golf: b, tile: f, w: BALANCE.minigolfAppeal / (1 + waiting / 3) });
+      }
+    }
     // the Petit Train, once (src/sim/train.js)
     const train = ctx.trains?.size ? trainOption(ctx, v) : null;
     if (train) options.push(train);
@@ -282,7 +299,8 @@ function chooseTarget(v, ctx) {
         r -= o.w;
         if (r <= 0) { chosen = o; break; }
       }
-      v.target = chosen.maze ? { kind: 'labyrinth', id: chosen.maze.id, tile: { ...chosen.tile } } : chosen.train ? trainTarget(chosen.train) : targetFor(ctx, 'enclosure', chosen.e.id);
+      v.target = chosen.maze ? { kind: 'labyrinth', id: chosen.maze.id, tile: { ...chosen.tile } }
+        : chosen.golf ? { kind: 'minigolf', id: chosen.golf.id, tile: { ...chosen.tile } } : chosen.train ? trainTarget(chosen.train) : targetFor(ctx, 'enclosure', chosen.e.id);
       if (v.target) return;
     }
   }
@@ -431,6 +449,12 @@ function arrive(v, ctx) {
       v.mazeFrom = { ...v.tile };
       v.route = mazeRoute(b, ctx.rng);
     } else v.target = null;
+    return;
+  }
+  if (target.kind === 'minigolf') {
+    // at the path in front of its window: in its queue (src/sim/minigolf.js), or, too many waiting, it forgets it
+    v.visited++;
+    if (!joinMinigolf(v, ctx, ctx.builder.buildings.get(target.id))) v.target = null;
     return;
   }
   if (target.kind === 'snack' && ctx.builder.buildings.has(target.id)) {

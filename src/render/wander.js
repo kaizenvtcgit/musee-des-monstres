@@ -28,7 +28,10 @@ export const WALL_INSET = 0.12;
 // nothing of it passes through the walls, whichever way it turns: `reach`, how far it reaches around its centre
 // (tiles). A box { minX, maxX, minY, maxY } (shrunk to its middle line when the enclosure is too narrow for it),
 // and for an enclosure that is not one rectangle an `inside(x, y)` test: all around the monster is in the enclosure.
-export function enclosureBounds(rects, reach) {
+// `cuts`: the corners of the enclosure cut across for the Petit Train (src/sim/train-track.js, trackCutCorners): the
+// monster keeps behind their wall.
+const CORNER_CUT_T = 1 / 2.5; // TRACK_CORNER_CUT_M in tiles
+export function enclosureBounds(rects, reach, cuts = []) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const r of rects) {
     x0 = Math.min(x0, r.x0); y0 = Math.min(y0, r.y0);
@@ -49,6 +52,17 @@ export function enclosureBounds(rects, reach) {
       }
       return true;
     };
+  }
+  if (cuts.length) {
+    const inRects = b.inside;
+    // (the cut wall's line, CORNER_CUT_T from the corner along each side: CORNER_CUT_T / sqrt 2 from it)
+    const keep = CORNER_CUT_T / Math.SQRT2 + WALL_INSET + reach;
+    const outOfCut = (x, y) => cuts.every((c) => {
+      if (Math.abs(x - c.tx) > 0.5 + reach || Math.abs(y - c.ty) > 0.5 + reach) return true;
+      const nx = (c.tx - c.cx) * Math.SQRT2, ny = (c.ty - c.cy) * Math.SQRT2; // toward the enclosure's tile
+      return (x - c.cx) * nx + (y - c.cy) * ny >= keep;
+    });
+    b.inside = (x, y) => (!inRects || inRects(x, y)) && outOfCut(x, y);
   }
   return b;
 }

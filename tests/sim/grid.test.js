@@ -18,7 +18,7 @@ describe('Grid', () => {
     expect(g.isFree(1, 1)).toBe(false);
     g.setGround(2, 2, 'path');
     expect(g.isFree(2, 2)).toBe(false);
-    expect(g.getTile(2, 2)).toEqual({ ground: 'path', occupant: null, bridge: null, stair: null, tunnel: null, ramp: null, axis: null, platform: null, door: null, staff: false, track: null });
+    expect(g.getTile(2, 2)).toEqual({ ground: 'path', occupant: null, bridge: null, stair: null, tunnel: null, ramp: null, axis: null, platform: null, door: null, staff: false, track: null, trackAxis: null });
   });
 });
 

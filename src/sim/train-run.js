@@ -85,15 +85,16 @@ const cache = new WeakMap();
 
 // { curve, tiles: [{ tx, ty, a, len }] (the tiles the curve crosses, in order), arcs: [{ a, len }] } or null.
 function shapeOf(train) {
-  const key = `${train.station.x0},${train.station.y0},${train.station.rot}|${train.tiles.map((c) => `${c.tx},${c.ty}`).join(';')}`;
+  const key = `${train.station.x0},${train.station.y0},${train.station.rot}|${train.tiles.map((c) => `${c.tx},${c.ty}${c.tight ? 't' : ''}`).join(';')}`;
   const hit = cache.get(train);
   if (hit && hit.key === key) return hit.shape;
   const curve = buildCurve(train);
   let shape = null;
   if (curve) {
     const tiles = runsOf(curve, (s) => tileAtS(curve, s), same).map((r) => ({ tx: r.k.tx, ty: r.k.ty, a: r.a, len: r.len }));
-    const arcs = runsOf(curve, (s) => Math.sign(curve.at(s).curvature), (x, y) => x === y)
-      .filter((r) => r.k !== 0).map((r) => ({ a: r.a, len: r.len }));
+    // (a tight bend: twice the curvature of a wide one)
+    const arcs = runsOf(curve, (s) => Math.round(curve.at(s).curvature * TILE), (x, y) => x === y)
+      .filter((r) => r.k !== 0).map((r) => ({ a: r.a, len: r.len, tight: Math.abs(r.k) > 1 }));
     shape = { curve, tiles, arcs };
   }
   cache.set(train, { key, shape });
@@ -114,10 +115,10 @@ function viewZones(train, shape) {
   return out;
 }
 
-// The level crossings of the loop: its track tiles that are also paths.
+// The level crossings of the loop: its track tiles that a path crosses (src/sim/grid.js isCrossing).
 function crossings(train, shape, grid) {
   const quay = stationLayout(train.station).quay;
-  return shape.tiles.filter((c) => !quay.some((q) => same(q, c)) && grid.getTile(c.tx, c.ty)?.ground === 'path');
+  return shape.tiles.filter((c) => !quay.some((q) => same(q, c)) && grid.isCrossing(c.tx, c.ty));
 }
 
 // Someone (a visitor or a keeper) on the crossing, or stepping onto it.
@@ -146,8 +147,9 @@ function limits(train, shape, s, ctx) {
   // the bends: from CURVE_AHEAD before the front axle until the rear of the rame is out
   const tail = s - RAME.rear; // the rear of the rame (its body runs from there to the nose, s - RAME.nose)
   for (const z of shape.arcs) {
-    if (meets(tail, RAME.rear + CURVE_AHEAD, z.a, z.len, L)) speed = Math.min(speed, BALANCE.trainCurveSpeed);
-    else speed = Math.min(speed, brake(BALANCE.trainCurveSpeed, fwd(s + CURVE_AHEAD, z.a, L)));
+    const v = z.tight ? BALANCE.trainTightCurveSpeed : BALANCE.trainCurveSpeed;
+    if (meets(tail, RAME.rear + CURVE_AHEAD, z.a, z.len, L)) speed = Math.min(speed, v);
+    else speed = Math.min(speed, brake(v, fwd(s + CURVE_AHEAD, z.a, L)));
   }
   // the observation points: from the front axle entering the zone until the rear leaves it (not on an alert)
   const phase = run.phase === 'holding' ? run.resume : run.phase;
@@ -213,7 +215,8 @@ export function consistPose(curve, s, dist = s) {
 export function crossingBusy(ctx, tx, ty) {
   if (!ctx?.trains) return false;
   const t = ctx.grid.getTile(tx, ty);
-  const train = t?.track ? ctx.trains.get(t.track) : null;
+  // (a tunnel's tube under the track: those in it pass under the rame)
+  const train = t?.track && !t.tunnel ? ctx.trains.get(t.track) : null;
   const shape = train ? shapeOf(train) : null;
   if (!shape) return false;
   const L = shape.curve.length, s = train.run.s;

@@ -10,6 +10,8 @@ export function findPath(grid, from, to, { allowGrass = false } = {}) {
     const t = grid.getTile(x, y);
     if (t?.bridge || t?.tunnel || t?.platform) return true;
     if (!t || t.occupant !== null) return false;
+    // the Petit Train's track along a path is fenced off: only its level crossings are walked over
+    if (!allowGrass && t.track && !grid.isCrossing(x, y)) return false;
     return allowGrass || t.ground === 'path';
   };
   const prev = new Map([[key(from.tx, from.ty), -1]]);

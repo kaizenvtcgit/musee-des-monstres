@@ -7,6 +7,7 @@ import {
 import { createWanderer, stepWander, findFreeSpot, enclosureBounds, inBounds } from './wander.js';
 import { eventSounds } from './monsterfx.js';
 import { widePath, pathLineCost } from './pathline.js';
+import { UndoStack } from '../sim/undo.js';
 import { shelterSpots, stepShelterVisit, shelterRadius } from './shelterpath.js';
 import { canStepOver, reachTiles } from './stepover.js';
 import { enclosurePrice, shelterSize } from '../sim/build.js';
@@ -26,9 +27,10 @@ import { PATH_FURNITURE, pathSpotOk, pathFacing } from '../sim/pathfurniture.js'
 import { canPlaceParking, parkingTiles, parkingRow, isOnParking, PARKING_W } from '../sim/parking.js';
 import { checkPlatform, platformLayout, autoPlatformRot, layoutOf } from '../sim/feeding.js';
 import { checkLabyrinth, labyrinthLayout, autoLabyrinthRot } from '../sim/labyrinth.js';
+import { checkMinigolf, minigolfLayout, autoMinigolfRot } from '../sim/minigolf.js';
 import { showKraken, FEEDING_PHASES } from './feedingshow.js';
 import { checkZipline, ziplineGeometry, groundAltitude } from '../sim/zipline.js';
-import { stationLayout, checkTrace, isClosed, buildCurve } from '../sim/train-track.js';
+import { stationLayout, checkTrace, isClosed, buildCurve, trackCutCorners } from '../sim/train-track.js';
 import { atQuay } from '../sim/train.js';
 
 // The car park tool: the car park is centred on the pointed column (it always sits against the park).
@@ -55,6 +57,7 @@ export class GameScene extends Phaser.Scene {
   constructor(world, ui) {
     super('game');
     this.world = world;
+    this.undo = new UndoStack(world); // the last constructions and demolitions, taken back by Ctrl+Z (src/sim/undo.js)
     this.ui = ui;
     this.tool = { type: 'select' };
   }
@@ -123,7 +126,12 @@ export class GameScene extends Phaser.Scene {
     const r = MONSTER_RADIUS[m.speciesId] ?? 0.5;
     // where it may stand with nothing of it through the walls (its size in the 3D view), and for an L-shaped
     // (merged) enclosure, which points are really inside
-    const bounds = enclosureBounds(rectsOf(e), reachTiles(m.speciesId));
+    // (and out of the corners cut across for the Petit Train)
+    if (this.cutsAt !== this.world.grid.version) {
+      this.cutsAt = this.world.grid.version;
+      this.cuts = trackCutCorners(this.world.builder);
+    }
+    const bounds = enclosureBounds(rectsOf(e), reachTiles(m.speciesId), this.cuts.filter((c) => c.id === e.id));
     const others = [];
     for (const id of e.monsterIds) {
       if (id === m.id) continue;
@@ -470,7 +478,7 @@ export class GameScene extends Phaser.Scene {
   toolDown(tile) {
     // something that can be turned: put where pressed, turned toward where the pointer is dragged (see toolMove)
     if (GameScene.ROTATABLE.has(this.tool.type)) this.orient = { at: tile, rot: null };
-    if (this.tool.type === 'enclosure') this.dragStart = tile;
+    if (this.tool.type === 'enclosure' || this.tool.type === 'demolish') this.dragStart = tile;
     if (this.tool.type === 'path') this.pathStart = tile; // a straight path, laid when let go
     if (this.tool.type === 'bridge') this.bridgeTrace = [{ tx: tile.tx, ty: tile.ty }]; // drawn tile by tile
     if (this.tool.type === 'trainTrack') this.trackTrace = this.trackStart(tile); // drawn tile by tile, from its end
@@ -505,12 +513,41 @@ export class GameScene extends Phaser.Scene {
   toolUp(tile, hit) {
     const o = this.orient;
     this.orient = null;
+    // what it builds or demolishes can be taken back (Ctrl+Z)
+    const click = (at) => (this.tool.type === 'select' ? this.handleClick(at, hit) : this.undo.record(() => this.handleClick(at, hit)));
     if (o) {
       // placed where it was pressed; a turn chosen by dragging is kept for the next ones (like R)
       if (o.rot != null) this.tool.rot = o.rot;
-      return this.handleClick(o.at, hit);
+      return click(o.at);
     }
-    return this.handleClick(tile, hit);
+    return click(tile);
+  }
+
+  // Takes back the last construction or demolition (Ctrl+Z, the Undo button); false when there is none.
+  undoLast() {
+    this.toolCancel();
+    if (!this.undo.undo()) {
+      this.ui.error('nothingToUndo');
+      return false;
+    }
+    this.ui.select(null); // (what was selected may be gone)
+    this.ui.toast(tr('undo.done'), 'good');
+    return true;
+  }
+
+  // The tiles of the demolition rectangle dragged from `start` to `end`.
+  demolishRect(start, end) {
+    const x0 = Math.min(start.tx, end.tx), x1 = Math.max(start.tx, end.tx);
+    const y0 = Math.min(start.ty, end.ty), y1 = Math.max(start.ty, end.ty);
+    const cells = [];
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (this.world.grid.inBounds(x, y)) cells.push({ tx: x, ty: y });
+    return cells;
+  }
+
+  // Something to demolish on this tile (the tile itself, or something standing on it).
+  hasSomething(tx, ty) {
+    const t = this.world.grid.getTile(tx, ty);
+    return !!t && (!!t.occupant || t.ground === 'path' || !!t.track || !!t.bridge || !!t.platform || isOnParking(this.world.parking, tx, ty));
   }
 
   report(result) {
@@ -615,6 +652,10 @@ export class GameScene extends Phaser.Scene {
         // the minotaur's labyrinth (src/sim/labyrinth.js), anchored on the clicked tile
         this.report(b.placeBuilding('labyrinth', tile.tx, tile.ty, { rot: this.placeTurns(tile) }));
         break;
+      case 'minigolf':
+        // the mini-golf of the monsters (src/sim/minigolf.js), anchored on the clicked tile
+        this.report(b.placeBuilding('minigolf', tile.tx, tile.ty, { rot: this.placeTurns(tile) }));
+        break;
       case 'decoration':
       case 'snack':
       case 'souvenir':
@@ -635,10 +676,26 @@ export class GameScene extends Phaser.Scene {
         }
         break;
       }
-      case 'demolish':
-        if (isOnParking(world.parking, tile.tx, tile.ty)) this.report(world.demolishParking());
-        else this.report(b.demolish(tile.tx, tile.ty));
+      case 'demolish': {
+        const area = this.dragStart ? this.demolishRect(this.dragStart, tile) : [tile];
+        this.dragStart = null;
+        if (area.length === 1) {
+          if (isOnParking(world.parking, tile.tx, tile.ty)) this.report(world.demolishParking());
+          else this.report(b.demolish(tile.tx, tile.ty));
+          break;
+        }
+        // a rectangle dragged: everything in it, tile by tile; a refusal is told only when nothing could go
+        let done = 0, refused = null;
+        for (const c of area) {
+          if (!this.hasSomething(c.tx, c.ty)) continue;
+          const r = isOnParking(world.parking, c.tx, c.ty) ? world.demolishParking() : b.demolish(c.tx, c.ty);
+          if (r.ok) done++;
+          else if (r.reason !== 'nothing') refused ??= r;
+        }
+        if (!done && refused) this.report(refused);
+        this.ui.hint(null);
         break;
+      }
       case 'parking':
         if (this.report(world.placeParking(parkingX(tile))).ok) {
           this.ui.setTool({ type: 'select' });
@@ -736,7 +793,7 @@ export class GameScene extends Phaser.Scene {
   // ---- orientation of what is placed (src/sim/facing.js): R or the "Tourner" button turns it a quarter turn
 
   // Tools whose thing can be turned.
-  static ROTATABLE = new Set(['snack', 'souvenir', 'decoration', 'decor', 'shelter', 'lectern', 'atm', 'feedingPlatform', 'labyrinth', 'trainStation']);
+  static ROTATABLE = new Set(['snack', 'souvenir', 'decoration', 'decor', 'shelter', 'lectern', 'atm', 'feedingPlatform', 'labyrinth', 'minigolf', 'trainStation']);
 
   // The turn it will be placed with on this tile: the one chosen, else as it comes (a stand faces the path,
   // a shelter's mouth +y; a decoration has none: null, as it comes).
@@ -747,6 +804,8 @@ export class GameScene extends Phaser.Scene {
     if (this.tool.type === 'feedingPlatform') return (tile && autoPlatformRot(this.world.builder, tile.tx, tile.ty)) ?? 0;
     // the labyrinth: the first way whose entrance and exit both find a path there (src/sim/labyrinth.js)
     if (this.tool.type === 'labyrinth') return tile ? autoLabyrinthRot(this.world.builder, tile.tx, tile.ty) : 0;
+    // the mini-golf: the same, its window and its exit on a path (src/sim/minigolf.js)
+    if (this.tool.type === 'minigolf') return tile ? autoMinigolfRot(this.world.builder, tile.tx, tile.ty) : 0;
     // the train's station: the first way it can go there (its entrance on a path), else as it comes
     if (this.tool.type === 'trainStation') {
       return (tile && [0, 1, 2, 3].find((q) => this.world.builder.checkStation(tile.tx, tile.ty, q).ok)) ?? 0;
@@ -776,7 +835,7 @@ export class GameScene extends Phaser.Scene {
     if (GameScene.ROTATABLE.has(this.tool.type) && this.world.grid.inBounds(tile.tx, tile.ty)) {
       const q = this.placeTurns(tile);
       const n = this.tool.type === 'shelter' ? BALANCE.shelterSize : 1;
-      const big = ['feedingPlatform', 'labyrinth', 'trainStation'].includes(this.tool.type);
+      const big = ['feedingPlatform', 'labyrinth', 'minigolf', 'trainStation'].includes(this.tool.type);
       if (q != null && !big) cells.arrow = { x: tile.tx + (n - 1) / 2, y: tile.ty + (n - 1) / 2, q, size: n };
       cells.preview = this.previewOf(tile, q, cells);
     }
@@ -933,7 +992,14 @@ export class GameScene extends Phaser.Scene {
       return { type, ...platformLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, inWater: !!c.inWater, ok };
     }
     if (type === 'labyrinth') return { type, ...labyrinthLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, ok };
+    if (type === 'minigolf') return { type, ...minigolfLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, ok };
     if (type === 'trainStation') return { type, x0: tile.tx, y0: tile.ty, rot: q ?? 0, ok };
+    // in an enclosure: a decoration (rocks, trees…) or a shelter, seen as it will be
+    const enc = this.world.builder.enclosures.get(this.world.grid.getTile(tile.tx, tile.ty)?.occupant);
+    if (type === 'decor') return { type: 'enclosureDecor', tx: tile.tx, ty: tile.ty, rot: q, decor: this.tool.decor, habitat: this.tool.habitat, ok };
+    if (type === 'shelter') {
+      return { type, tx: tile.tx, ty: tile.ty, rot: q ?? 0, family: this.tool.family, n: BALANCE.shelterSize, habitat: enc?.habitat ?? null, ok };
+    }
     return null;
   }
 
@@ -1034,6 +1100,19 @@ export class GameScene extends Phaser.Scene {
       this.labyrinthHint = !r.ok;
       return cells;
     }
+    if (type === 'minigolf') {
+      // its 9 x 7 tiles, green where it can go, else red; the paths its window and its exit need, green when there
+      const rot = this.placeTurns(tile);
+      const r = checkMinigolf(this.world.builder, tile.tx, tile.ty, rot);
+      const lay = minigolfLayout(tile.tx, tile.ty, rot);
+      const bad = new Set((r.bad ?? []).map((c) => `${c.tx},${c.ty}`));
+      for (const c of lay.tiles) if (grid.inBounds(c.tx, c.ty)) diamondAt(c.tx, c.ty, !bad.has(`${c.tx},${c.ty}`));
+      for (const f of [lay.footIn, lay.footOut]) if (grid.inBounds(f.tx, f.ty)) diamondAt(f.tx, f.ty, !bad.has(`${f.tx},${f.ty}`));
+      if (!r.ok) this.ui.hint(tr(`error.${r.reason}`), true);
+      else if (this.minigolfHint) this.ui.hint(`${tr('minigolf.hint')} · ${tr('tool.dragToTurn')}`);
+      this.minigolfHint = !r.ok;
+      return cells;
+    }
     if (type === 'trainStation') return this.stationGhost(tile, cells);
     if (type === 'trainViewpoint') {
       // on a straight of the track, against an enclosure
@@ -1042,6 +1121,14 @@ export class GameScene extends Phaser.Scene {
       const price = BALANCE.trainViewpointCost;
       if (r.ok) this.showCost(`${tr('train.viewpointHint')} · ${tr('tool.price', { n: fmtCost(price) })}`, price);
       else this.ui.hint(tr(`error.${r.reason}`), true);
+      return cells;
+    }
+    if (type === 'demolish' && this.dragStart && (this.dragStart.tx !== tile.tx || this.dragStart.ty !== tile.ty)) {
+      // the rectangle being dragged: what is in it, red
+      const area = this.demolishRect(this.dragStart, tile);
+      for (const c of area) if (this.hasSomething(c.tx, c.ty)) diamondAt(c.tx, c.ty, false);
+      this.ui.hint(tr('demolish.area', { n: cells.length }), true);
+      this.trainDemolishHint = true;
       return cells;
     }
     if (type === 'demolish' && this.world.builder.trainAt(tile.tx, tile.ty)) return this.demolishTrainGhost(tile, cells);

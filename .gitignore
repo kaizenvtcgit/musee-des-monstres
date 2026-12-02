@@ -12,3 +12,5 @@ models/decor/
 # yeti textures extracted from the GLB and the fur mask (large; the mask is documented in the README)
 models/yeti/*.png
 models/decor-3d.glb
+# Blender's automatic backups (*.blend1, *.blend2...)
+*.blend[0-9]

@@ -34,7 +34,16 @@ export function createTrain(id, station, price) {
 // The station's tiles take the circuit's id as their occupant, the track tiles carry it as `track`.
 export function markTrain(grid, train, on = true) {
   for (const c of stationLayout(train.station).tiles) if (grid.inBounds(c.tx, c.ty)) grid.setOccupant(c.tx, c.ty, on ? train.id : null);
-  for (const c of train.tiles) if (grid.inBounds(c.tx, c.ty)) grid.setTrack(c.tx, c.ty, on ? train.id : null);
+  const loop = [...stationLayout(train.station).quay, ...train.tiles];
+  const n = loop.length, q = n - train.tiles.length, closed = isClosed(train);
+  train.tiles.forEach((c, i) => {
+    if (!grid.inBounds(c.tx, c.ty)) return;
+    // the way it runs on this tile: from its neighbours on the loop (none known after the free end: from the one before)
+    const j = q + i, prev = loop[j - 1], next = closed || j < n - 1 ? loop[(j + 1) % n] : null;
+    const ends = [prev, next].filter(Boolean);
+    const axis = ends.every((e) => e.ty === c.ty) ? 'x' : ends.every((e) => e.tx === c.tx) ? 'y' : null;
+    grid.setTrack(c.tx, c.ty, on ? train.id : null, axis);
+  });
 }
 
 // The rame stands at the quay (nothing moves on the track): the circuit may be built on.
@@ -48,7 +57,7 @@ export function circuitTiles(train) {
   const closed = isClosed(train);
   for (let i = closed ? 0 : 1; i < (closed ? n : n - 1); i++) {
     const b = bendAt(loop[(i - 1 + n) % n], loop[i], loop[(i + 1) % n]);
-    if (b) out.push(b.inner);
+    if (b && !loop[i].tight) out.push(b.inner); // (a tight bend stays in its own tile)
   }
   return out;
 }
@@ -69,7 +78,7 @@ export function isStraightTile(train, i) {
 // running of the rame (src/sim/train-run.js) checks that again at every step.
 export function trainStatus(builder, train, monsters) {
   if (!isClosed(train)) return { status: 'incomplete', bad: [] };
-  const r = checkTrace(builder.grid, builder, { station: train.station, tiles: [] }, train.tiles);
+  const r = checkTrace(builder.grid, builder, { station: train.station, tiles: [] }, train.tiles, { laid: true });
   if (r.ok) return { status: monsters && dangerTiles(train, { monsters }).size ? 'suspended' : 'running', bad: [] };
   return { status: 'blocked', bad: [{ tx: r.bad.tx, ty: r.bad.ty, reason: r.reason }] };
 }

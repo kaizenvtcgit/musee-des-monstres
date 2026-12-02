@@ -25,11 +25,15 @@ describe('train model measures', () => {
   it('seats, station and driver', () => {
     expect(SEATS_TOTAL).toBeGreaterThanOrEqual(4);
     expect(STATION.w * 2.5).toBeGreaterThanOrEqual(VEHICLES[2].rear + 0.5);
-    // the body along the curve, behind the front axle: [stopS - rear, stopS - nose], on the quay and centred on it
+    // the body along the curve, behind the front axle: [stopS - rear, stopS - nose], about on the quay
     const tail = STATION.stopS - RAME.rear, nose = STATION.stopS - RAME.nose;
-    expect(tail).toBeGreaterThanOrEqual(0);
+    expect(tail).toBeGreaterThanOrEqual(-0.5);
     expect(nose).toBeLessThanOrEqual(STATION.w * 2.5);
-    expect(tail).toBeCloseTo(STATION.w * 2.5 - nose, 1);
+    // the wagons' doors in front of the station's openings (Embarquement2, Debarquement): metres from the middle of
+    // the quay toward its entry end
+    const door = (i) => STATION.w * 2.5 / 2 - (STATION.stopS - VEHICLES[i].board.x);
+    expect(door(1)).toBeCloseTo(0.7, 1);
+    expect(door(2)).toBeCloseTo(3.61, 1);
     expect(STATION.d).toBe(STATION.buildingD + 1);
     expect(DRIVER.enterSec).toBeGreaterThan(0);
     expect(DRIVER.walkSpeed).toBeGreaterThan(0);

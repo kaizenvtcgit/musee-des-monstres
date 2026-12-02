@@ -14,9 +14,10 @@
 // (v.ride.seat), or walking between the queue and the boarding point of their wagon while they board or get off
 // (quayWalk). The queuing ones stay with the other people.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BALANCE } from '../config/balance.js';
 import { STATION, VEHICLES, DRIVER, LOCO_AXLE_X, SEATS_TOTAL, WHEELBASE_LOCO } from '../sim/train-model.js';
-import { stationLayout, bendAt } from '../sim/train-track.js';
+import { stationLayout, bendAt, boardingWay, alightingWay, STATION_ORIGIN_M } from '../sim/train-track.js';
 import { consistPose, vehiclePoint, driverHome } from '../sim/train-run.js';
 import { turnOffset, quarterAngle } from '../sim/facing.js';
 import { containsTile } from '../sim/enclosure.js';
@@ -39,6 +40,15 @@ const STEER_SIGN = -1; // Direction_*.rotation.y = STEER_SIGN x angle (a turn to
 const SEAT_HIP = 0.1; // m: the hips above the top of a bench
 const SEAT_FACING = -Math.PI / 2; // a seated person's rotation.y in its vehicle's frame: facing -X (forward)
 const DRIVER_HEIGHT = 1.84;
+// The point at u (0..1) of the length of the polyline `way` ({ x, y, h }): { x, y, h, dir, len (all of it, tiles) }.
+function alongWay(way, u) {
+  const lens = way.slice(1).map((b, i) => Math.hypot(b.x - way[i].x, b.y - way[i].y));
+  const len = lens.reduce((a, b) => a + b, 0);
+  let d = Math.max(0, Math.min(1, u)) * len, i = 0;
+  while (i < lens.length - 1 && d > lens[i]) d -= lens[i++];
+  const a = way[i], b = way[i + 1], k = lens[i] ? d / lens[i] : 0;
+  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, h: a.h + (b.h - a.h) * k, dir: Math.atan2(b.y - a.y, b.x - a.x), len };
+}
 const BOARD_WALK = 0.8; // part of trainBoardSec a boarding passenger walks; then seated
 const CAB_RAMP = 0.5; // s for the cab door to open or close around the driver
 const CAB_OPEN = { Entering_Car: [-Infinity, 3.6], Exiting_Car: [0.6, 4.6] }; // s of each clip the cab door is open
@@ -240,6 +250,15 @@ export function trackLine(train, curve, step = 0.25) {
   for (let i = 0; i < L.length; i++) {
     const b = i > 0 && i < L.length - 1 ? bendAt(L[i - 1], L[i], L[i + 1]) : null;
     if (!b) { pts.push(pt(L[i])); continue; }
+    if (L[i].tight) {
+      // tight: half a tile round the corner of its own tile, from the middle of one side to the next
+      const p = L[i - 1], q = L[i + 1], o = { x: (p.tx + q.tx) / 2, y: (p.ty + q.ty) / 2 };
+      const a0 = Math.atan2((p.ty + L[i].ty) / 2 - o.y, (p.tx + L[i].tx) / 2 - o.x);
+      const a1 = Math.atan2((q.ty + L[i].ty) / 2 - o.y, (q.tx + L[i].tx) / 2 - o.x);
+      const da = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
+      for (let k = 0; k <= 8; k++) pts.push({ x: o.x + 0.5 * Math.cos(a0 + (da * k) / 8), y: o.y + 0.5 * Math.sin(a0 + (da * k) / 8) });
+      continue;
+    }
     const c = b.inner;
     const a0 = Math.atan2(L[i - 1].ty - c.ty, L[i - 1].tx - c.tx), a1 = Math.atan2(L[i + 1].ty - c.ty, L[i + 1].tx - c.tx);
     const da = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
@@ -252,19 +271,62 @@ export function trackLine(train, curve, step = 0.25) {
 
 // ---------------------------------------------------------------- the station, the track, the signs
 
-// The station model, `kit` = { scene } of train-station.glb.json, on the building's rows of the station { x0, y0,
-// rot }: STATION.scale times larger, centred on them, its front (+Z, the sign) toward the visitors (-y local).
+// The station model, `kit` = { scene } of train-station.glb.json (models/train/gare_du_petit_train_refonte.glb), in
+// metres, its origin on the ground in the middle of its quay: its quay along X (the rame's wagons toward +X, its
+// locomotive toward -X), its track side toward -Z (the edge 'Bordure sur voie'), its ramps, ticket office and signs
+// toward +Z (the visitors, -y local). Placed along the quay row of the station { x0, y0, rot }, the edge of its quay
+// STATION_TRACK_GAP m from the middle of the track. Its gates (Entree, Embarquement1, Embarquement2, Debarquement) are left out; the rest is
+// merged by material (STATION_MERGED): a few hundred parts would be as many draws.
+export const STATION_TRACK_GAP = 1.15;
+export const STATION_GATES = ['Entree', 'Embarquement1', 'Embarquement2', 'Debarquement'];
+const STATION_MERGED = new WeakMap(); // kit.scene -> { model, quayEdge }
+
+function stationTemplate(kit) {
+  const hit = STATION_MERGED.get(kit.scene);
+  if (hit) return hit;
+  const src = kit.scene;
+  src.updateMatrixWorld(true);
+  const toRoot = new THREE.Matrix4().copy(src.matrixWorld).invert();
+  const gates = new Set();
+  for (const name of STATION_GATES) src.getObjectByName(name)?.traverse((o) => gates.add(o));
+  const model = new THREE.Group();
+  const groups = new Map(); // material + attributes -> { material, geos }
+  let quayEdge = null;
+  src.traverse((o) => {
+    if (!o.isMesh || gates.has(o)) return;
+    const m4 = new THREE.Matrix4().multiplyMatrices(toRoot, o.matrixWorld);
+    const geo = o.geometry.clone().applyMatrix4(m4);
+    if (o.name === 'Bordure sur voie') {
+      geo.computeBoundingBox();
+      quayEdge = geo.boundingBox.min.z;
+    }
+    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv', 'tangent'].includes(k)) geo.deleteAttribute(k);
+    const key = `${o.material.uuid}|${Object.keys(geo.attributes).sort().join('+')}|${!!geo.index}`;
+    const g = groups.get(key) ?? groups.set(key, { material: o.material, geos: [] }).get(key);
+    g.geos.push(geo);
+  });
+  for (const { material, geos } of groups.values()) {
+    const merged = geos.length > 1 ? mergeGeometries(geos, false) : geos[0];
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    model.add(mesh);
+  }
+  // (its gates are not drawn: the rame's own doors open for the passengers)
+  const out = { model, quayEdge: quayEdge ?? -2.465 };
+  STATION_MERGED.set(kit.scene, out);
+  return out;
+}
+
 export function buildStation(kit, station, T) {
-  const inner = kit.scene.clone(true);
-  const box = new THREE.Box3().setFromObject(kit.scene);
-  const c = box.getCenter(new THREE.Vector3());
-  inner.position.set(-c.x, -box.min.y, -c.z);
-  inner.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  const { model } = stationTemplate(kit);
+  const inner = model.clone(true);
   const g = new THREE.Group();
   g.add(inner);
-  g.scale.setScalar(STATION.scale);
+  // (turned half a turn: its +X toward -x local, against the running way, its +Z toward -y local)
   g.rotation.y = quarterAngle(station.rot ?? 0) + Math.PI;
-  const o = turnOffset((STATION.w - 1) / 2, -(1 + STATION.buildingD) / 2, station.rot ?? 0);
+  // (the quay edge measured in the model is the -2.465 m STATION_ORIGIN_M counts on: the visitors' ways match it)
+  const o = turnOffset((STATION.w - 1) / 2, -STATION_ORIGIN_M / T, station.rot ?? 0);
   g.position.set((station.x0 + o.dx) * T, 0, (station.y0 + o.dy) * T);
   return g;
 }
@@ -336,7 +398,10 @@ const mat = (key, make) => (MATS[key] ??= make());
 // ones (MATS: the stripes, posts and plates) nor any material (cached, or the asphalt shared with the parking).
 export function disposeTrack(g) {
   const shared = new Set(Object.values(MATS));
-  g.traverse((o) => { if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose(); });
+  g.traverse((o) => {
+    if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose();
+    if (o.isInstancedMesh) o.dispose(); // (the fences: their instances)
+  });
 }
 
 // The track of a circuit (ribbon, edges, level crossings) and the signs of its observation points: one group, in
@@ -352,14 +417,14 @@ export function buildTrack(train, curve, T, ctx) {
   g.add(strip(pts, closed, -w, w, TRACK_Y, asphalt, T, 6));
   g.add(strip(pts, closed, w - EDGE, w, TRACK_Y + 0.006, edge, T));
   g.add(strip(pts, closed, -w, -w + EDGE, TRACK_Y + 0.006, edge, T));
-  // the level crossings: the track tiles that are paths (straight ones), white stripes along the way
+  // the level crossings: the track tiles a path crosses (src/sim/grid.js isCrossing), white stripes along the way
   const quay = stationLayout(train.station).quay;
   const loop = [...quay, ...(train.tiles ?? [])];
   const n = loop.length;
   const stripe = mat('stripeGeo', () => new THREE.PlaneGeometry(1.7, 0.3).rotateX(-Math.PI / 2));
   for (let i = quay.length; i < n; i++) {
     const c = loop[i];
-    if (ctx.grid?.getTile(c.tx, c.ty)?.ground !== 'path') continue;
+    if (!ctx.grid?.isCrossing(c.tx, c.ty)) continue;
     const prev = loop[i - 1], next = loop[(i + 1) % n];
     if (i === n - 1 && !closed) continue; // (its way on is not known yet)
     if (bendAt(prev, c, next)) continue;
@@ -372,6 +437,7 @@ export function buildTrack(train, curve, T, ctx) {
       g.add(s);
     }
   }
+  if (ctx.grid) g.add(trackFences(train, T, ctx.grid));
   // the observation points: a small sign on a post at the edge of the track, on the enclosure's side, facing the way
   const post = mat('postGeo', () => new THREE.CylinderGeometry(0.04, 0.05, 1.3, 8).translate(0, 0.65, 0));
   const plate = mat('plateGeo', () => new THREE.BoxGeometry(0.64, 0.4, 0.04));
@@ -392,6 +458,47 @@ export function buildTrack(train, curve, T, ctx) {
     b.castShadow = true;
     sg.add(p, b);
     g.add(sg);
+  }
+  return g;
+}
+
+// The fences between the track and the paths beside it (all but the level crossings): on each side of a track tile
+// that touches a path walked on, white rails on dark posts, so that nobody goes on the track. One group, instanced.
+const FENCE = { h: 1.0, rails: [0.45, 0.85], post: 0.08, rail: 0.05 };
+export function trackFences(train, T, grid) {
+  const edges = [];
+  for (const c of train.tiles ?? []) {
+    if (!grid.inBounds(c.tx, c.ty) || grid.isCrossing(c.tx, c.ty)) continue;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (grid.isFootpath(c.tx + dx, c.ty + dy)) edges.push({ c, dx, dy });
+  }
+  const g = new THREE.Group();
+  if (!edges.length) return g;
+  const railGeo = mat('fenceRailGeo', () => new THREE.BoxGeometry(1, FENCE.rail, FENCE.rail));
+  const postGeo = mat('fencePostGeo', () => new THREE.BoxGeometry(FENCE.post, FENCE.h, FENCE.post).translate(0, FENCE.h / 2, 0));
+  const railMat = mat('fenceRail', () => new THREE.MeshStandardMaterial({ color: 0xf0efe8, roughness: 0.6 }));
+  const postMat = mat('fencePost', () => new THREE.MeshStandardMaterial({ color: 0x3a3f44, roughness: 0.7 }));
+  const rails = new THREE.InstancedMesh(railGeo, railMat, edges.length * FENCE.rails.length);
+  const posts = new Map(); // (shared by two edges meeting there)
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  let i = 0;
+  for (const { c, dx, dy } of edges) {
+    // the edge between the track tile and the path: across (dx, dy), T long
+    const x = (c.tx + dx / 2) * T, z = (c.ty + dy / 2) * T;
+    q.setFromAxisAngle(up, dx ? Math.PI / 2 : 0);
+    for (const h of FENCE.rails) rails.setMatrixAt(i++, m4.compose(new THREE.Vector3(x, h, z), q, new THREE.Vector3(T, 1, 1)));
+    const ax = dx ? 0 : 1, az = dx ? 1 : 0;
+    for (const k of [-0.5, 0, 0.5]) {
+      const px = x + ax * k * T, pz = z + az * k * T;
+      posts.set(`${px.toFixed(2)},${pz.toFixed(2)}`, [px, pz]);
+    }
+  }
+  const postMesh = new THREE.InstancedMesh(postGeo, postMat, posts.size);
+  let j = 0;
+  for (const [px, pz] of posts.values()) postMesh.setMatrixAt(j++, m4.makeTranslation(px, 0, pz));
+  for (const mesh of [rails, postMesh]) {
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    g.add(mesh);
   }
   return g;
 }
@@ -454,7 +561,32 @@ function pose(e, name, time) {
 // ({ obj, mixer, actions }) or null }; spawnPerson(visitorId) -> Promise of a spawned visitor. -> { group,
 // update(train, curve, dt, events, ctx), dispose() }; ctx: { visitors (by id: Map) }. `curve`: buildCurve(train), or
 // null while the loop is open (the rame waits along the quay).
+// The locomotive's steering wheel (part of its 'Acier noirci' mesh) stands 0.27 m right of the driver's seat and
+// 0.31 m beyond his hands: moved once per model in front of him (z = 0), its column slanted toward him (its top moved
+// back, its foot only across), so that his hands of Driving hold it.
+const WHEEL_FIXED = new WeakSet();
+function centreSteeringWheel(scene) {
+  if (WHEEL_FIXED.has(scene)) return;
+  WHEEL_FIXED.add(scene);
+  const loco = scene.getObjectByName('Locomotive');
+  const mesh = loco?.children.find((o) => o.isMesh && /Acier.noirci/.test(o.name));
+  if (!mesh) return;
+  mesh.updateMatrix();
+  const m = mesh.matrix, inv = m.clone().invert(), pos = mesh.geometry.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(m);
+    if (v.x < 0.25 || v.x > 0.7 || v.z < 0.05 || v.z > 0.5 || v.y < 1.0 || v.y > 1.62) continue;
+    v.z -= 0.275;
+    if (v.y > 1.3) v.x += 0.31;
+    v.applyMatrix4(inv);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  pos.needsUpdate = true;
+  mesh.geometry.computeBoundingSphere();
+}
+
 export function buildTrain3d(kits, train, T, spawnPerson) {
+  centreSteeringWheel(kits.train.scene);
   const group = new THREE.Group();
   const holder = new THREE.Group(); // the vehicles' pivots: the door clips' root
   group.add(holder);
@@ -563,10 +695,10 @@ export function buildTrain3d(kits, train, T, spawnPerson) {
       }
     }
 
-    // the doors on the quay side (the locomotive's also opens for the driver)
+    // the doors on the quay side: the wagons' (the locomotive's stays shut: no passenger there)
     doors.forEach((d, i) => {
       if (!d) return;
-      const open = i === 0 && dt3 ? dt3.cabDoor : run.doorsOpen ?? 0;
+      const open = i === 0 ? 0 : run.doorsOpen ?? 0;
       d.act.time = clamp01(open) * d.dur * 0.999;
     });
     mixer.update(0);
@@ -597,21 +729,20 @@ export function buildTrain3d(kits, train, T, spawnPerson) {
       const P = poses[sp.vehicle];
       const board = VEHICLES[sp.vehicle].board;
       const boardAt = vehiclePoint(P, board.x - VEHICLES[sp.vehicle].axleFront, board.z);
-      let from = null, to = null, u = 0;
+      // (walking: along the station's ways, through the openings of its railings)
+      let way = null, u = 0;
       if (walk?.id === id) {
-        const st = stationLayout(tr.station);
-        if (walk.boarding && walk.u < BOARD_WALK) { from = st.queue[0] ?? { x: st.access.tx, y: st.access.ty }; to = boardAt; u = walk.u / BOARD_WALK; }
-        else if (!walk.boarding) { from = boardAt; to = { x: st.access.tx, y: st.access.ty }; u = walk.u; }
+        if (walk.boarding && walk.u < BOARD_WALK) { way = boardingWay(tr.station, boardAt); u = walk.u / BOARD_WALK; }
+        else if (!walk.boarding) { way = alightingWay(tr.station, boardAt); u = walk.u; }
       }
       const e = p.e;
-      if (from) {
+      if (way) {
         walkBody(p);
-        const x = from.x + (to.x - from.x) * u, y = from.y + (to.y - from.y) * u;
-        e.obj.position.set(x * T, 0, y * T);
-        const dir = Math.atan2(to.y - from.y, to.x - from.x);
-        e.obj.rotation.set(0, Math.PI / 2 - dir, 0);
+        const at = alongWay(way, u);
+        e.obj.position.set(at.x * T, at.h, at.y * T);
+        e.obj.rotation.set(0, Math.PI / 2 - at.dir, 0);
         const span = BALANCE.trainBoardSec * (walk.boarding ? BOARD_WALK : 1);
-        const speed = (Math.hypot(to.x - from.x, to.y - from.y) * T) / span;
+        const speed = (at.len * T) / span;
         e.mixer.update(dt * Math.max(0.5, Math.min(3, speed / 1.4)));
       } else {
         if (p.state !== 'seat') seatBody(p);

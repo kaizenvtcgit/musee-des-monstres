@@ -1,3 +1,4 @@
+import { findPath } from '../../src/sim/pathfinding.js';
 import { describe, it, expect } from 'vitest';
 import { World } from '../../src/sim/world.js';
 import { BALANCE } from '../../src/config/balance.js';
@@ -149,12 +150,19 @@ describe('fix 2: constructions and the circuit', () => {
     expect(train.status).toBe('running');
   });
 
-  it('the ramps of a tunnel cannot stand on a level crossing (onTrack)', () => {
-    const { b } = world();
+  it('a tunnel under a basin along the track goes on under the track, its ramps beyond it', () => {
+    const { w, b, train } = world();
     expect(b.placePath(12, 16).ok).toBe(true);
     expect(b.placeEnclosure(11, 17, 13, 19, 'water').ok).toBe(true);
-    expect(b.placeTunnel({ tx: 12, ty: 15 }, { tx: 12, ty: 21 })).toMatchObject({ ok: false, reason: 'onTrack' });
-    expect(b.tunnels.size).toBe(0);
+    const r = b.placeTunnel({ tx: 12, ty: 15 }, { tx: 12, ty: 21 });
+    expect(r.ok).toBe(true);
+    const tun = b.tunnels.get(r.id);
+    expect(tun.tube.some((c) => c.tx === 12 && c.ty === 16)).toBe(true); // under the track
+    expect(tun.ramps.map((c) => `${c.tx},${c.ty}`).sort()).toEqual(['12,15', '12,20']);
+    expect(w.grid.isCrossing(12, 16)).toBe(false);
+    expect(train.status).toBe('running');
+    // a visitor goes through, under the track and the basin
+    expect(findPath(w.grid, { tx: 12, ty: 14 }, { tx: 12, ty: 21 })).not.toBeNull();
   });
 });
 

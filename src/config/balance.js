@@ -70,6 +70,14 @@ export const BALANCE = {
   labyrinthAppeal: 6, // how much a visitor wants to go (beside an enclosure's appeal), once per visit
   labyrinthSatisfaction: 0.25, // + satisfaction once out of it
   labyrinthDetour: 0.3, // chance of a wrong turn down each side way on the way through
+  // the mini-golf of the monsters (src/sim/minigolf.js): 12 holes, paid at its window
+  minigolfCost: 7000,
+  minigolfTicketPrice: 6, // what each player pays at its window
+  minigolfAppeal: 6, // how much a visitor wants to play (beside an enclosure's appeal), once per visit
+  minigolfSatisfaction: 0.3, // + satisfaction once the round is over
+  minigolfQueueMax: 6, // visitors waiting at its window, at most (more: they go elsewhere)
+  minigolfPuttSec: 2.5, // on each tee, lining up the shot
+  minigolfCupSec: 1.2, // at each cup, picking the ball up
   decorationRadius: 3,
   // decorations inside an enclosure (src/config/decor.js), each one up to decorMaxCount:
   decorHappiness: 5, // + happiness points for its monsters
@@ -95,6 +103,7 @@ export const BALANCE = {
   trainDoorSec: 1.5,
   trainSpeed: 3, // m/s
   trainCurveSpeed: 1.5,
+  trainTightCurveSpeed: 0.7, // m/s in a tight bend (half a tile of radius, src/sim/train-track.js)
   trainViewSpeed: 0.7,
   trainAccel: 0.8, // m/s², accelerating and braking
   trainCrossingLookAhead: 6, // m

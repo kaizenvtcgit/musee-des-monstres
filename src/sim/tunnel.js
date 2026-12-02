@@ -31,6 +31,10 @@ export function checkTunnel(grid, builder, start, end) {
   if (f < 0) return failOn(drawn)('tunnelNoWater');
   while (enclosureAt(at(f - 1))) f--;
   while (enclosureAt(at(l + 1))) l++;
+  // the Petit Train's track along the basin: the tube goes on under it, the ramps beyond (no ramp on the track)
+  const trackAt = (c) => grid.inBounds(c.tx, c.ty) && !!grid.getTile(c.tx, c.ty).track && !enclosureAt(c);
+  while (trackAt(at(f - 1))) f--;
+  while (trackAt(at(l + 1))) l++;
   const k0 = Math.min(0, f - 2), k1 = Math.max(n - 1, l + 2);
   const line = Array.from({ length: k1 - k0 + 1 }, (_, i) => at(k0 + i));
   const fail = failOn(line.filter((c) => grid.inBounds(c.tx, c.ty)));
@@ -41,8 +45,9 @@ export function checkTunnel(grid, builder, start, end) {
   if (dry.length) return fail('tunnelNotWater', dry);
   const tube = line.slice(first, last + 1);
   const bad = [];
-  // out of the basin and back into another one: not one tunnel
-  bad.push(...tube.filter((c) => !enclosureAt(c)));
+  // out of the basin and back into another one: not one tunnel (only under the track, at its ends)
+  const beyond = (i) => tube.slice(0, i).every((c) => !enclosureAt(c)) || tube.slice(i + 1).every((c) => !enclosureAt(c));
+  bad.push(...tube.filter((c, i) => !enclosureAt(c) && !(trackAt(c) && beyond(i))));
   // not where a bridge goes or another tunnel
   bad.push(...tube.filter((c) => grid.getTile(c.tx, c.ty).bridge || grid.getTile(c.tx, c.ty).tunnel));
   // nor under a feeding platform's pontoon or one standing in the basin: their piles and stone go to the bottom
@@ -57,8 +62,8 @@ export function checkTunnel(grid, builder, start, end) {
   if (bad.length) return fail('tunnelBlocked', bad);
   const toward = (s, d) => ({ tx: s.tx, ty: s.ty, dx: d.tx - s.tx, dy: d.ty - s.ty });
   const ramps = [toward(line[first - 1], line[first]), toward(line[last + 1], line[last])];
-  // not on the Petit Train's track (a level crossing is a path, but no ramp goes there)
-  const onTrack = [...ramps, ...tube].filter((c) => grid.getTile(c.tx, c.ty).track);
+  // no ramp on the Petit Train's track (the tube goes under it)
+  const onTrack = ramps.filter((c) => grid.getTile(c.tx, c.ty).track);
   if (onTrack.length) return fail('onTrack', onTrack);
   const paths = line.filter((c) => grid.isFree(c.tx, c.ty)).map(cell);
   const cost = tube.length * BALANCE.tunnelCostPerTile + paths.length * BALANCE.pathCost;

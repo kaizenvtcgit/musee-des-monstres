@@ -4,7 +4,7 @@ import { Wallet } from '../../src/sim/wallet.js';
 import { Builder } from '../../src/sim/build.js';
 import { STATION } from '../../src/sim/train-model.js';
 import { turnOffset } from '../../src/sim/facing.js';
-import { stationLayout, bendAt, checkTrace, isClosed, buildCurve, tileAtS, sOfTile } from '../../src/sim/train-track.js';
+import { stationLayout, bendAt, checkTrace, isClosed, buildCurve, tileAtS, sOfTile, boardingWay, alightingWay, stationHeightAt } from '../../src/sim/train-track.js';
 import { fr } from '../../src/i18n/fr.js';
 
 const T = 2.5;
@@ -42,12 +42,16 @@ describe('stationLayout', () => {
     expect(s.tiles).toContainEqual(t(10, 8));
     expect(s.tiles).toContainEqual(t(13, 10));
     expect(s.access).toEqual(t(11, 10 - STATION.d));
-    expect(s.queue.length).toBeGreaterThan(0);
+    // the queue: its head in front of the boarding opening, back along the lanes to the foot of the entry ramp
+    expect(s.queue.length).toBeGreaterThanOrEqual(12);
     for (const q of s.queue) {
-      expect(q.y).toBe(10 - (STATION.d - 1));
+      expect(q.y).toBeLessThan(10 - 0.5);
+      expect(q.y).toBeGreaterThanOrEqual(10 - STATION.d + 0.1);
       expect(q.x).toBeGreaterThanOrEqual(10 - 0.5);
       expect(q.x).toBeLessThanOrEqual(10 + W - 0.5);
     }
+    expect(s.queue[0].x).toBeCloseTo(10 + 1.5 - 0.7 / 2.5, 6); // (in front of the boarding opening)
+    expect(s.queue.at(-1).x).toBeCloseTo(10 + 1.5 + 2.6 / 2.5, 6);
   });
   it('rot 1: the same cells turned by turnOffset', () => {
     const s = stationLayout({ x0: 10, y0: 10, rot: 1 });
@@ -94,19 +98,24 @@ describe('checkTrace', () => {
     expect(r.reason).toBe('trackNotFree');
     expect(r.bad).toEqual(t(13, 9));
   });
-  it('refuses a bend whose 4th tile is an enclosure (trackCornerTooTight, bad = the bend tile)', () => {
+  it('accepts a new bend whose 4th tile is an enclosure: it will be tight', () => {
     const { grid, builder } = setup();
     builder.placeEnclosure(14, 11, 15, 12, 'lava'); // (15,11) is the 4th tile of the bend at (16,10)
     const r = checkTrace(grid, builder, trainOf([]), [t(14, 10), t(15, 10), t(16, 10), t(16, 11), t(16, 12)]);
-    expect(r.ok).toBe(false);
+    expect(r.ok).toBe(true);
+  });
+  it('refuses a bend laid wide whose 4th tile was taken since (trackCornerTooTight, bad = the bend tile)', () => {
+    const { grid, builder } = setup();
+    builder.placeEnclosure(14, 11, 15, 12, 'lava');
+    const laid = [t(14, 10), t(15, 10), { tx: 16, ty: 10, tight: false }, t(16, 11)];
+    const r = checkTrace(grid, builder, trainOf(laid), [t(16, 11), t(16, 12)]);
     expect(r.reason).toBe('trackCornerTooTight');
     expect(r.bad).toEqual(t(16, 10));
   });
-  it('refuses a bend right at the exit whose 4th tile is the station', () => {
+  it('accepts a bend right at the exit whose 4th tile is the station: it will be tight', () => {
     const { grid, builder } = setup();
     const r = checkTrace(grid, builder, trainOf([]), [t(14, 10), t(14, 9), t(14, 8)]);
-    expect(r.reason).toBe('trackCornerTooTight');
-    expect(r.bad).toEqual(t(14, 10));
+    expect(r.ok).toBe(true);
   });
   it('refuses two neighbouring bends (trackBendsTooClose)', () => {
     const { grid, builder } = setup();
@@ -216,5 +225,23 @@ describe('buildCurve', () => {
 describe('strings', () => {
   it('has a text for each reason', () => {
     for (const k of ['trackNotFree', 'trackCrossesItself', 'trackCornerTooTight', 'trackBendsTooClose', 'trackNotFromEnd']) expect(fr[`error.${k}`], k).toBeTypeOf('string');
+  });
+});
+
+describe('the station ways', () => {
+  const st = { x0: 10, y0: 10, rot: 0 };
+  it('a queuing visitor stands up the platform, the last ones down the ramp', () => {
+    const q = stationLayout(st).queue;
+    expect(stationHeightAt(st, q[0].x, q[0].y)).toBeCloseTo(0.262, 3);
+    expect(stationHeightAt(st, q.at(-1).x, q.at(-1).y)).toBeLessThan(0.2); // (on the ramp)
+    expect(stationHeightAt(st, 30, 30)).toBe(0);
+  });
+  it('boarding starts at the head of the queue, alighting ends on the access tile', () => {
+    const door = { x: 11, y: 10 };
+    const b = boardingWay(st, door), a = alightingWay(st, door);
+    expect(b[0].x).toBeCloseTo(stationLayout(st).queue[0].x, 9);
+    expect(b.at(-1)).toMatchObject(door);
+    expect(a[0]).toMatchObject(door);
+    expect(a.at(-1)).toMatchObject({ x: 11, y: 10 - STATION.d, h: 0 });
   });
 });

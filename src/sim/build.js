@@ -10,8 +10,9 @@ import { PATH_FURNITURE, pathSpotOk, pathFacing, pathFurnitureAt } from './pathf
 import { checkPlatform, autoPlatformRot, markPlatform, layoutOf, underPontoon } from './feeding.js';
 import { checkZipline, markZipline } from './zipline.js';
 import { createTrain, markTrain, atQuay, circuitTiles, isStraightTile, trainStatus } from './train.js';
-import { stationLayout, checkTrace, isClosed } from './train-track.js';
+import { stationLayout, checkTrace, isClosed, settleBends } from './train-track.js';
 import { checkLabyrinth, autoLabyrinthRot, labyrinthOf } from './labyrinth.js';
+import { checkMinigolf, autoMinigolfRot, minigolfOf } from './minigolf.js';
 
 const BUILDING_DEFS = {
   decoration: { size: 1, price: BALANCE.decorationCost },
@@ -25,6 +26,8 @@ const BUILDING_DEFS = {
   feedingPlatform: { price: BALANCE.feedingShowCost },
   // the minotaur's labyrinth, 8 x 7 (its tiles: labyrinthLayout in labyrinth.js)
   labyrinth: { price: BALANCE.labyrinthCost },
+  // the mini-golf of the monsters, 9 x 7 (its tiles: minigolfLayout in minigolf.js)
+  minigolf: { price: BALANCE.minigolfCost },
 };
 
 const fail = (reason) => ({ ok: false, reason });
@@ -193,7 +196,9 @@ export class Builder {
     if (!add.length) return fail('nothing');
     const price = add.length * BALANCE.trainTrackCost;
     if (!this.wallet.spend(price)) return fail('noMoney');
+    const from = train.tiles.length - 1; // (the end already laid: a bend now, maybe)
     train.tiles.push(...add.map((c) => ({ tx: c.tx, ty: c.ty })));
+    settleBends(this.grid, this, train, from);
     markTrain(this.grid, train);
     this.refreshTrains();
     return { ok: true, id, added: add.length };
@@ -240,6 +245,7 @@ export class Builder {
   #cutTrack(train, i) {
     const gone = train.tiles.splice(i);
     for (const c of gone) this.grid.setTrack(c.tx, c.ty, null);
+    markTrain(this.grid, train); // (the new free end: its way known from the tile before only)
     const lost = train.viewpoints.filter((v) => gone.some((c) => c.tx === v.tx && c.ty === v.ty));
     train.viewpoints = train.viewpoints.filter((v) => !lost.includes(v));
     this.wallet.earn((gone.length * BALANCE.trainTrackCost + lost.reduce((n, v) => n + v.price, 0)) * BALANCE.demolishRefund);
@@ -289,6 +295,25 @@ export class Builder {
     return { ok: true, id };
   }
 
+  // The mini-golf of the monsters anchored on (tx, ty) (src/sim/minigolf.js); without `rot`, the first way that fits.
+  #placeMinigolf(tx, ty, opts) {
+    const rot = opts.rot != null ? turns(opts.rot) : autoMinigolfRot(this, tx, ty);
+    const c = checkMinigolf(this, tx, ty, rot);
+    if (!c.ok) return fail(c.reason);
+    const busy = this.#onCircuit(c.layout.tiles);
+    if (busy) return fail(busy);
+    const price = opts.free ? 0 : BUILDING_DEFS.minigolf.price;
+    if (!this.wallet.spend(opts.free ? 0 : c.cost)) return fail('noMoney');
+    const id = `minigolf${this.nextId++}`;
+    const { x0, y0, x1, y1 } = c.layout.rect;
+    this.buildings.set(id, { id, type: 'minigolf', x0, y0, x1, y1, price, fixed: false, rot, golfQueue: [] });
+    this.#fillRect(x0, y0, x1, y1, id);
+    // a bit of path at its entrance and at its exit, where there was none
+    for (const f of c.stubs) this.grid.setGround(f.tx, f.ty, 'path');
+    this.refreshTrains();
+    return { ok: true, id };
+  }
+
   // Takes a feeding platform down (paid back like a building).
   #removePlatform(b) {
     this.buildings.delete(b.id);
@@ -303,7 +328,8 @@ export class Builder {
   placeTunnel(start, end) {
     const r = checkTunnel(this.grid, this, start, end);
     if (!r.ok) return fail(r.reason);
-    const busy = this.#onCircuit([...r.tube, ...r.ramps]);
+    // (the tube may go under the track, its ramps not on it; dug only with the rame at the quay)
+    const busy = this.#onCircuit(r.ramps) ?? (r.tube.some((c) => this.#trackBusy(c.tx, c.ty, c.tx, c.ty)) ? 'trackBusy' : null);
     if (busy) return fail(busy);
     if (!this.wallet.spend(r.cost)) return fail('noMoney');
     for (const c of r.paths) this.grid.setGround(c.tx, c.ty, 'path');
@@ -333,10 +359,12 @@ export class Builder {
     const foot = (s) => s.tx - s.dx === tx && s.ty - s.dy === ty;
     for (const b of this.bridges.values()) if (b.stairs.some(foot)) return true;
     for (const t of this.tunnels.values()) if (t.ramps.some(foot)) return true;
-    // and the path at the foot of the stairs of a feeding platform, at the entrance and exit of a labyrinth
+    // and the path at the foot of the stairs of a feeding platform, at the entrance and exit of a labyrinth or of a
+    // mini-golf
     for (const b of this.buildings.values()) {
       const feet = b.type === 'feedingPlatform' ? [layoutOf(b).foot]
-        : b.type === 'labyrinth' ? [labyrinthOf(b).footIn, labyrinthOf(b).footOut] : [];
+        : b.type === 'labyrinth' ? [labyrinthOf(b).footIn, labyrinthOf(b).footOut]
+        : b.type === 'minigolf' ? [minigolfOf(b).footIn, minigolfOf(b).footOut] : [];
       if (feet.some((f) => f.tx === tx && f.ty === ty)) return true;
     }
     return false;
@@ -526,6 +554,7 @@ export class Builder {
   placeBuilding(type, tx, ty, opts = {}) {
     if (type === 'feedingPlatform') return this.#placePlatform(tx, ty, opts);
     if (type === 'labyrinth') return this.#placeLabyrinth(tx, ty, opts);
+    if (type === 'minigolf') return this.#placeMinigolf(tx, ty, opts);
     const def = BUILDING_DEFS[type];
     const x1 = tx + def.size - 1, y1 = ty + def.size - 1;
     if (!this.grid.inBounds(tx, ty) || !this.grid.inBounds(x1, y1)) return fail('outOfBounds');
@@ -689,8 +718,9 @@ export class Builder {
       for (const [x, y] of [[t.tx + 1, t.ty], [t.tx - 1, t.ty], [t.tx, t.ty + 1], [t.tx, t.ty - 1]]) {
         if (own(x, y) || seen.has(`${x},${y}`)) continue;
         seen.add(`${x},${y}`);
-        // (not the stairs of a bridge or the ramp of a tunnel: one would stand on the steps)
-        if (this.grid.isPath(x, y) && !this.grid.getTile(x, y).axis) out.push({ tx: x, ty: y });
+        // (not the stairs of a bridge or the ramp of a tunnel: one would stand on the steps; not the Petit Train's
+        // fenced track along a path: one would climb over its fence)
+        if (this.grid.isPath(x, y) && !this.grid.getTile(x, y).axis && !this.grid.isFencedTrack(x, y)) out.push({ tx: x, ty: y });
         // an enclosure is also watched from the front row of a feeding platform touching it
         else if (this.enclosures.has(id) && this.#onPlatformFront(x, y)) out.push({ tx: x, ty: y });
       }

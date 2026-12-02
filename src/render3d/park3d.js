@@ -2,8 +2,9 @@
 // Phaser (src/render/GameScene.js) keeps running hidden underneath: it runs the simulation, the monsters'
 // wandering and their animation logic; the menus and HUD (src/render/ui.js) stay on top of this view.
 //
-// Controls from above: right button held = turn the view (freely), wheel = zoom, middle button held
-// (or left button with the selection tool) = move, Z Q S D / W A S D / arrows = move; on touch screens:
+// Controls from above: right button held = turn the view (freely; with a tool: move it, Shift + right button turns),
+// wheel = zoom, middle button held (or left button with the selection tool) = move, Z Q S D / W A S D / arrows = move,
+// A / E (Q / E in QWERTY) = turn; on touch screens:
 // one finger = move (or use the tool), two fingers = zoom and turn. A button switches to the walk
 // (src/render3d/visit.js).
 // The tools of the menus work here as in 2D: the tile under the pointer is found by a ray from the camera
@@ -113,6 +114,9 @@ export class TopMode {
     if (k.has('KeyS') || k.has('ArrowDown')) f -= 1;
     if (k.has('KeyA') || k.has('ArrowLeft')) s -= 1;
     if (k.has('KeyD') || k.has('ArrowRight')) s += 1;
+    // A / E (Q / E on a QWERTY keyboard): turn the view
+    const turn = (k.has('KeyE') ? 1 : 0) - (k.has('KeyQ') ? 1 : 0);
+    if (turn) this.az += turn * 1.6 * dt;
     if (f || s) {
       const speed = this.dist * (k.has('ShiftLeft') || k.has('ShiftRight') ? 1.8 : 0.9);
       const l = Math.hypot(f, s);
@@ -248,7 +252,9 @@ export class TopMode {
       if (p.touch || p.button === 1) {
         this.dragGround(dx, dy);
       } else if (p.button === 2) {
-        this.rotate(dx, dy);
+        // with a tool (its left button builds), the right button moves the view; Shift + right button turns it
+        if (this.toolType() !== 'select' && !e.shiftKey) this.dragGround(dx, dy);
+        else this.rotate(dx, dy);
       } else if (p.button === 0) {
         // the left button moves the view once dragged a little (a plain click stays a click)
         if (!p.moved) return;
@@ -445,6 +451,12 @@ class Park3D {
       if (typing(e)) return;
       if (e.code === 'Escape') {
         this.modes[this.mode]?.onEscape();
+        return;
+      }
+      // Ctrl+Z: the last construction or demolition taken back
+      if (e.code === 'KeyZ' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
+        e.preventDefault();
+        this.ui.scene?.undoLast();
         return;
       }
       if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && this.ui.rotateTool?.()) {

@@ -1,8 +1,11 @@
+// The widest path a level crossing goes across (tiles along the track): see isCrossing.
+export const CROSSING_MAX = 3;
+
 export class Grid {
   constructor(w, h) {
     this.w = w;
     this.h = h;
-    this.tiles = Array.from({ length: w * h }, () => ({ ground: 'grass', occupant: null, bridge: null, stair: null, tunnel: null, ramp: null, axis: null, platform: null, door: null, staff: false, track: null }));
+    this.tiles = Array.from({ length: w * h }, () => ({ ground: 'grass', occupant: null, bridge: null, stair: null, tunnel: null, ramp: null, axis: null, platform: null, door: null, staff: false, track: null, trackAxis: null }));
     this.version = 0; // bumped on every change, lets the renderer redraw lazily
   }
 
@@ -67,11 +70,42 @@ export class Grid {
     this.version++;
   }
 
-  // The Petit Train's track (the circuit's id, or null) on this tile: it stays a grass tile, or a path tile (a level
-  // crossing, walked over by the visitors; src/sim/train.js).
-  setTrack(tx, ty, id) {
+  // The Petit Train's track (the circuit's id, or null) on this tile: it stays a grass tile, or a path tile
+  // (src/sim/train.js). `axis`: the way it runs there ('x' or 'y'; null in a bend). See isCrossing.
+  setTrack(tx, ty, id, axis = null) {
     this.getTile(tx, ty).track = id;
+    this.getTile(tx, ty).trackAxis = id ? axis : null;
     this.version++;
+  }
+
+  // A level crossing: a straight track tile on a path that the path really crosses, the path going on on both sides
+  // of the track, for at most CROSSING_MAX tiles along it (a path up to 3 tiles wide). Visitors walk over it, the
+  // rame stops for them. Track laid along a path is not one: nobody walks on it, it is fenced off (src/render3d/train3d.js).
+  isCrossing(tx, ty) {
+    const t = this.getTile(tx, ty);
+    if (!t || !t.track || t.ground !== 'path' || !t.trackAxis || t.tunnel) return false;
+    const [ax, ay] = t.trackAxis === 'x' ? [1, 0] : [0, 1];
+    const across = (x, y) => {
+      const u = this.getTile(x, y);
+      if (!u || u.track !== t.track || u.ground !== 'path' || u.trackAxis !== t.trackAxis) return false;
+      return this.isFootpath(x + ay, y + ax) && this.isFootpath(x - ay, y - ax);
+    };
+    if (!across(tx, ty)) return false;
+    let n = 1;
+    for (const s of [1, -1]) for (let k = 1; k <= CROSSING_MAX && across(tx + s * k * ax, ty + s * k * ay); k++) n++;
+    return n <= CROSSING_MAX;
+  }
+
+  // A path tile without track, walked on (beside a track tile: see isCrossing and the fences).
+  isFootpath(tx, ty) {
+    const t = this.getTile(tx, ty);
+    return !!t && t.ground === 'path' && !t.track && t.occupant === null;
+  }
+
+  // A track tile visitors may not walk on (all but the level crossings).
+  isFencedTrack(tx, ty) {
+    const t = this.getTile(tx, ty);
+    return !!t && !!t.track && !this.isCrossing(tx, ty);
   }
 
   // Whether someone may step from one tile to its neighbour as far as bridges and tunnels go: onto or off a
@@ -108,11 +142,12 @@ export class Grid {
     return !!t && !!t.tunnel;
   }
 
-  // Where people walk: a path tile with nothing on it (a level crossing of the train's track too), a bridge, a tunnel
-  // or a feeding platform.
+  // Where people walk: a path tile with nothing on it (with the train's track: only a level crossing), a bridge, a
+  // tunnel or a feeding platform.
   isWalkable(tx, ty) {
     const t = this.getTile(tx, ty);
-    return !!t && (!!t.bridge || !!t.tunnel || (!!t.platform && !t.staff) || (t.ground === 'path' && t.occupant === null));
+    return !!t && (!!t.bridge || !!t.tunnel || (!!t.platform && !t.staff)
+      || (t.ground === 'path' && t.occupant === null && (!t.track || this.isCrossing(tx, ty))));
   }
 
   isFree(tx, ty) {
