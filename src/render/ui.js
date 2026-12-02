@@ -83,6 +83,7 @@ class UI {
       <div id="hint" class="card" style="display:none"></div>
       <button id="rotate" class="card" style="display:none" title="R">↻ ${esc(t('tool.rotate'))}</button>
       <div id="pathmenu" class="card"></div>
+      <div id="pathwidth" class="card" style="display:none"></div>
       <div id="help" class="card">${esc(t('hud.help'))}</div>
       ${testMode ? `<div id="testbadge" class="card" title="${esc(t('test.help'))}">${esc(t('test.badge'))}</div>` : ''}`;
     this.el = (id) => this.root.querySelector(`#${id}`);
@@ -94,6 +95,7 @@ class UI {
     this.el('shop').addEventListener('pointerdown', (e) => this.onShop(e));
     this.el('rotate').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.rotateTool(); });
     this.el('pathmenu').addEventListener('pointerdown', (e) => this.onPathMenu(e));
+    this.el('pathwidth').addEventListener('pointerdown', (e) => this.onPathWidth(e));
     for (const id of ['hud', 'panel', 'toolbar', 'habitats', 'decors', 'shop', 'objectives', 'pathmenu']) {
       this.el(id).addEventListener('wheel', (e) => e.stopPropagation());
     }
@@ -199,6 +201,7 @@ class UI {
     if (turns) hint = hint ? `${hint} · ${t('tool.dragToTurn')}` : t('tool.dragToTurn');
     // the Path button's little menu (path, bridge, tunnel), open just above it while choosing
     this.renderPathMenu(tool.type === 'pickPath');
+    this.renderPathWidth(tool.type === 'path' && !tool.under);
     if (tool.type === 'path' && tool.under) hint = t('tool.tunnelHint');
     this.hint(hint);
   }
@@ -230,7 +233,27 @@ class UI {
     if (!btn) return;
     e.stopPropagation();
     const way = btn.dataset.way;
-    this.setTool(way === 'tunnel' ? { type: 'path', under: true } : { type: way });
+    if (way === 'tunnel') this.setTool({ type: 'path', under: true });
+    else if (way === 'path') this.setTool({ type: 'path', width: this.pathWidth ?? 1 });
+    else this.setTool({ type: way });
+  }
+
+  // While laying paths: how wide (1, 2 or 3 tiles), to leave room for the train's track beside the visitors.
+  renderPathWidth(open) {
+    const box = this.el('pathwidth');
+    box.style.display = open ? 'flex' : 'none';
+    if (!open) return;
+    const w = this.tool.width ?? 1;
+    box.innerHTML = `<span>${esc(t('path.width'))}</span>${[1, 2, 3].map((n) => `
+      <button data-width="${n}" class="${n === w ? 'active' : ''}" title="${esc(t('path.widthHelp', { n }))}">${n}</button>`).join('')}`;
+  }
+
+  onPathWidth(e) {
+    e.stopPropagation();
+    const btn = e.target.closest('button[data-width]');
+    if (!btn) return;
+    this.pathWidth = Number(btn.dataset.width);
+    this.setTool({ ...this.tool, width: this.pathWidth });
   }
 
   // The path tool's underground mode on or off (U, or Tunnel in the Path menu); false when the tool is not the path.

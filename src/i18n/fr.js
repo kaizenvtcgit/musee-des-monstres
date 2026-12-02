@@ -75,6 +75,8 @@ export const fr = {
   'tool.bridge': 'Pont',
   'path.tunnel': 'Tunnel',
   'path.pathHelp': 'Glisse pour tracer une allée tout droit',
+  'path.width': 'Largeur :',
+  'path.widthHelp': 'Allée de {n} case(s) de large. À 2 ou 3 cases, la voie du petit train peut passer d’un côté et les visiteurs de l’autre',
   'tool.tunnelHint': "Souterrain : glisse tout droit à travers un bassin ; le tunnel le traverse d'un bord à l'autre et ses escaliers se font tout seuls",
   'tool.bridgeHint': "Pars d'une allée, glisse case par case au-dessus d'un enclos et relâche de l'autre côté",
   'tool.enclosure': 'Enclos',

@@ -6,7 +6,7 @@ import {
 } from './sprites.js';
 import { createWanderer, stepWander, findFreeSpot, enclosureBounds, inBounds } from './wander.js';
 import { eventSounds } from './monsterfx.js';
-import { straightLine, pathLineCost } from './pathline.js';
+import { widePath, pathLineCost } from './pathline.js';
 import { shelterSpots, stepShelterVisit, shelterRadius } from './shelterpath.js';
 import { canStepOver, reachTiles } from './stepover.js';
 import { enclosurePrice, shelterSize } from '../sim/build.js';
@@ -518,11 +518,11 @@ export class GameScene extends Phaser.Scene {
     return result;
   }
 
-  // Lays the straight path previewed while dragging (src/render/pathline.js), on release.
+  // Lays the straight path previewed while dragging (src/render/pathline.js), on release, 1 to 3 tiles wide.
   // Tiles that are already paths are skipped; only the first refusal is reported.
   placePathLine(start, end) {
     let reported = false;
-    for (const c of straightLine(start, end)) {
+    for (const c of widePath(start, end, this.tool.width ?? 1)) {
       if (this.world.grid.isPath(c.tx, c.ty)) continue;
       const r = this.world.builder.placePath(c.tx, c.ty);
       if (!r.ok && !reported && r.reason !== 'outOfBounds') {
@@ -994,7 +994,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (type === 'path' && this.pathStart) {
       // preview of the straight path being dragged, with its price
-      const line = straightLine(this.pathStart, tile);
+      const line = widePath(this.pathStart, tile, this.tool.width ?? 1);
       for (const c of line) {
         if (!grid.inBounds(c.tx, c.ty) || grid.isPath(c.tx, c.ty)) continue;
         diamondAt(c.tx, c.ty, grid.isFree(c.tx, c.ty));
