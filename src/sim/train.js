@@ -119,8 +119,9 @@ export function trainValue(train, ctx) {
   return total;
 }
 
-// The circuit as a destination of chooseTarget: { train, w } or null. In service, its queue not full, its access
-// tile a path reachable from the visitor `v` (who takes it only once).
+// The circuit as a destination of chooseTarget: { train, w } or null. In service, with something to see (trainValue
+// > 0), its queue not full, its access tile a path reachable from the visitor `v` (who takes it only once). Its
+// weight: trainValue x trainTicketPrice / ticketPrice (a dearer ticket, fewer takers).
 export function trainOption(ctx, v = null) {
   if (v?.rodeTrain) return null;
   const byId = visitorsById(ctx);
@@ -130,8 +131,10 @@ export function trainOption(ctx, v = null) {
     if (train.queue.length >= BALANCE.trainQueueMax) continue;
     const access = stationLayout(train.station).access;
     if (ctx.grid.getTile(access.tx, access.ty)?.ground !== 'path') continue;
+    const value = trainValue(train, ctx);
+    if (!(value > 0)) continue;
     if (v && !findPath(ctx.grid, v.tile, access)) continue;
-    return { train, w: trainValue(train, ctx) + 0.5 };
+    return { train, w: value * (BALANCE.trainTicketPrice / Math.max(1, train.ticketPrice)) };
   }
   return null;
 }
@@ -144,6 +147,8 @@ export function joinQueue(train, v) {
   v.state = 'queuing';
   v.path = null;
   if (!train.queue.includes(v.id)) train.queue.push(v.id);
+  const p = queueSpot(train, train.queue.indexOf(v.id));
+  v.pos = { x: p.x, y: p.y };
   return true;
 }
 
@@ -156,13 +161,22 @@ function prune(train, byId) {
   train.run.passengers = train.run.passengers.filter((id) => byId.get(id)?.state === 'riding');
 }
 
-// The queue stands on the station's queue spots (the first ones; the others on the access tile).
-function placeQueue(train, byId) {
+// The queue stands on the station's queue spots (the first ones; the others on the access tile): as one joins it
+// (joinQueue) and at every step of the circuit (src/sim/train-run.js, through placeQueueOf).
+function queueSpot(train, i) {
   const st = stationLayout(train.station);
+  return st.queue[i] ?? { x: st.access.tx, y: st.access.ty };
+}
+function placeQueue(train, byId) {
   train.queue.forEach((id, i) => {
-    const p = st.queue[i] ?? { x: st.access.tx, y: st.access.ty };
-    byId.get(id).pos = { x: p.x, y: p.y };
+    const v = byId.get(id);
+    if (!v) return;
+    const p = queueSpot(train, i);
+    v.pos = { x: p.x, y: p.y };
   });
+}
+export function placeQueueOf(train, ctx) {
+  if (train.queue.length) placeQueue(train, visitorsById(ctx));
 }
 
 // The first of the queue gets on: it pays its ticket and takes the next seat. (Its tile stays the access tile.)
@@ -181,9 +195,10 @@ function board(train, v, ctx) {
   if (run.firstAt == null) run.firstAt = run.t;
 }
 
-// The satisfaction a passenger gains getting off (negative when it was mostly bored).
+// The satisfaction a passenger gains getting off (negative when it was mostly bored, never below -trainScare).
 export function rideGain(ride) {
-  return BALANCE.trainSatisfaction * Math.min(1, ride.total / BALANCE.trainSeenCap) - BALANCE.trainBoredomPerSec * ride.bored;
+  const gain = BALANCE.trainSatisfaction * Math.min(1, ride.total / BALANCE.trainSeenCap) - BALANCE.trainBoredomPerSec * ride.bored;
+  return Math.max(-BALANCE.trainScare, gain);
 }
 
 // A passenger gets off: its gain, one visit more, on foot again from the tile `at`, with no target. Counted in the

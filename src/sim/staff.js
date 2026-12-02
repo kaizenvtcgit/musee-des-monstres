@@ -4,6 +4,7 @@ import { SPECIES } from '../config/species.js';
 import { findPath, findNearest } from './pathfinding.js';
 import { feed } from './monsters.js';
 import { scare, WALK_SPEED, RUN_SPEED } from './visitors.js';
+import { crossingBusy } from './train-run.js';
 
 const MONSTER_SPEED = 1;
 const SCARE_RADIUS = 2;
@@ -160,7 +161,7 @@ export function updateKeeper(k, ctx, dt) {
       k.path = findPath(ctx.grid, k.tile, goal, { allowGrass: true }) || [];
       k.goalKey = goalKey;
     }
-    followPath(k, RUN_SPEED * dt); // chasing: runs
+    followPath(k, RUN_SPEED * dt, ctx); // chasing: runs
     return;
   }
 
@@ -184,7 +185,7 @@ export function updateKeeper(k, ctx, dt) {
     const options = ctx.grid.neighbors4(k.tile.tx, k.tile.ty).filter((n) => ctx.grid.isPath(n.tx, n.ty));
     k.path = options.length ? [options[Math.floor(ctx.rng() * options.length)]] : [];
   }
-  followPath(k, WALK_SPEED * dt);
+  followPath(k, WALK_SPEED * dt, ctx);
 }
 
 // A keeper looking after an enclosure: walks to a free tile against it, then stays there and feeds (paying
@@ -205,7 +206,7 @@ function tendEnclosure(k, enclosure, ctx, dt) {
   if (k.careStatus === 'blocked') return;
   // finish at the tile centre even if the patrol was interrupted mid-step
   if (k.path.length) {
-    followPath(k, WALK_SPEED * dt);
+    followPath(k, WALK_SPEED * dt, ctx);
     return;
   }
   if (!step(k, k.tile, WALK_SPEED * dt)) return;
@@ -221,9 +222,12 @@ function tendEnclosure(k, enclosure, ctx, dt) {
   }
 }
 
-function followPath(k, budget) {
+// (like a visitor, a keeper waits on its tile before a level crossing the Petit Train is engaged on, keeping its path)
+function followPath(k, budget, ctx) {
   while (budget > 0 && k.path.length) {
     const next = k.path[0];
+    const atTile = k.pos.x === k.tile.tx && k.pos.y === k.tile.ty;
+    if (atTile && crossingBusy(ctx, next.tx, next.ty) && !crossingBusy(ctx, k.tile.tx, k.tile.ty)) return;
     const before = { ...k.pos };
     if (step(k, next, budget)) {
       budget -= Math.hypot(next.tx - before.x, next.ty - before.y);

@@ -332,6 +332,13 @@ function signTexture() {
 const MATS = {};
 const mat = (key, make) => (MATS[key] ??= make());
 
+// Frees a group of buildTrack once it is replaced: its own geometries (the ribbon and its edges), not the cached
+// ones (MATS: the stripes, posts and plates) nor any material (cached, or the asphalt shared with the parking).
+export function disposeTrack(g) {
+  const shared = new Set(Object.values(MATS));
+  g.traverse((o) => { if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose(); });
+}
+
 // The track of a circuit (ribbon, edges, level crossings) and the signs of its observation points: one group, in
 // metres. ctx: { grid, enclosures (iterable), asphalt (material) }.
 export function buildTrack(train, curve, T, ctx) {

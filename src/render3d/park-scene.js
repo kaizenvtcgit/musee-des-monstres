@@ -31,7 +31,7 @@ import { createDiver, stepDiver, diveLimit } from '../render/dive.js';
 import { buildFeedingPlatform } from './feeding3d.js';
 import { ziplineKit, buildZipline, makeTower, ZiplineGhost } from './zipline3d.js';
 import { geometryOf } from '../sim/zipline.js';
-import { buildTrain3d, buildTrack, buildStation } from './train3d.js';
+import { buildTrain3d, buildTrack, buildStation, disposeTrack } from './train3d.js';
 import { buildCurve } from '../sim/train-track.js';
 import { buildLabyrinth, dressLabyrinth } from './labyrinth3d.js';
 import { seaCave } from './seacave.js';
@@ -685,12 +685,16 @@ export class ParkScene {
     }
     // the Petit Train (src/render3d/train3d.js): its station, track and observation signs (the rame: syncTrains)
     this.trainKey = this.trainsKey();
+    for (const g of this.trackGroups ?? []) disposeTrack(g); // (the previous ones: their ribbons' geometries)
+    this.trackGroups = [];
     for (const train of this.world.builder.trains?.values() ?? []) {
       try {
-        group.add(buildTrack(train, this.trainCurve(train), T, {
+        const tg = buildTrack(train, this.trainCurve(train), T, {
           grid: this.world.grid, enclosures: this.world.builder.enclosures.values(),
           asphalt: this.parking3d?.asphalt ?? (this.trackAsphalt ??= new THREE.MeshStandardMaterial({ map: asphaltTexture(), roughness: 0.92 })),
-        }));
+        });
+        this.trackGroups.push(tg);
+        group.add(tg);
       } catch (err) { console.error(err); }
       this.model('train-station').then((m) => {
         if (!this.live(group)) return;

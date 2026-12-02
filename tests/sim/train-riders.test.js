@@ -180,7 +180,8 @@ describe('petit train: the passengers', () => {
     expect(trainValue(train, w.ctx)).toBeGreaterThan(0);
     const opt = trainOption(w.ctx, v);
     expect(opt.train).toBe(train);
-    expect(opt.w).toBeCloseTo(trainValue(train, w.ctx) + 0.5, 9);
+    // (the ticket at its default price: the weight is the value; see tests/sim/train-final-fixes.test.js)
+    expect(opt.w).toBeCloseTo(trainValue(train, w.ctx) * (BALANCE.trainTicketPrice / train.ticketPrice), 9);
     v.rodeTrain = true;
     expect(trainOption(w.ctx, v)).toBeNull();
     v.rodeTrain = false;

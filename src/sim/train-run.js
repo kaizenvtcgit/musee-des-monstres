@@ -35,11 +35,13 @@
 import { BALANCE } from '../config/balance.js';
 import { STATION, VEHICLES, RAME, WHEEL_RADIUS, WHEELBASE_LOCO, DRIVER, LOCO_AXLE_X, SEATS_TOTAL } from './train-model.js';
 import { buildCurve, tileAtS, stationLayout, TILE_M as TILE } from './train-track.js';
-import { quayStep, seenStep, alight, releaseQueue, dropGone, dangerTiles } from './train.js';
+import { quayStep, seenStep, alight, releaseQueue, dropGone, dangerTiles, placeQueueOf } from './train.js';
 
 const ON_TRACK = ['running', 'toStation', 'holding'];
 const CROSSING_STOP_MARGIN = 0.25; // m between the nose and the edge of an occupied crossing, stopped
-const CROSSING_COVER = 2; // m in front of the nose that a crossing counts as taken (crossingBusy)
+const CROSSING_COVER = 2; // m in front of the nose that a crossing counts as taken (crossingBusy), when it moves
+// The phases where the rame moves or is about to: only then does CROSSING_COVER count (at the quay, the body only).
+const MOVING = ['departing', 'running', 'toStation', 'holding'];
 const CURVE_AHEAD = 3; // m: trainCurveSpeed as soon as a bend is this close ahead
 const EMERGENCY_BRAKE = 4; // x trainAccel: the most the rame can brake (a visitor stepping on a crossing late)
 const ARRIVE_EPS = 0.01; // m
@@ -118,15 +120,18 @@ function crossings(train, shape, grid) {
   return shape.tiles.filter((c) => !quay.some((q) => same(q, c)) && grid.getTile(c.tx, c.ty)?.ground === 'path');
 }
 
-// Someone on the crossing, or stepping onto it.
+// Someone (a visitor or a keeper) on the crossing, or stepping onto it.
 function crossingOccupied(ctx, c) {
+  const on = (p) => {
+    if (same(p.tile, c)) return true;
+    const moving = p.pos.x !== p.tile.tx || p.pos.y !== p.tile.ty;
+    return moving && !!p.path?.[0] && same(p.path[0], c);
+  };
   for (const v of ctx.visitors ?? []) {
     if (['gone', 'arriving', 'toCar', 'queuing', 'riding'].includes(v.state)) continue;
-    if (same(v.tile, c)) return true;
-    const moving = v.pos.x !== v.tile.tx || v.pos.y !== v.tile.ty;
-    if (moving && v.path?.[0] && same(v.path[0], c)) return true;
+    if (on(v)) return true;
   }
-  return false;
+  return (ctx.keepers ?? []).some(on);
 }
 
 // ---------------------------------------------------------------- speed
@@ -202,8 +207,9 @@ export function consistPose(curve, s, dist = s) {
 
 // ---------------------------------------------------------------- level crossings
 
-// Whether a part of a rame (from the rear of its last wagon to CROSSING_COVER m in front of its nose) covers the
-// tile (tx, ty) of its track: a visitor does not step onto it.
+// Whether a part of a rame (from the rear of its last wagon to its nose, plus CROSSING_COVER m in front of it while
+// it moves or is about to: MOVING) covers the tile (tx, ty) of its track: a visitor or a keeper does not step onto
+// it. (At the quay the nose is on the exit tile's edge: with the margin, that crossing would stay taken for good.)
 export function crossingBusy(ctx, tx, ty) {
   if (!ctx?.trains) return false;
   const t = ctx.grid.getTile(tx, ty);
@@ -212,7 +218,7 @@ export function crossingBusy(ctx, tx, ty) {
   if (!shape) return false;
   const L = shape.curve.length, s = train.run.s;
   const tail = s - RAME.rear;
-  const reach = s - RAME.nose + CROSSING_COVER;
+  const reach = s - RAME.nose + (MOVING.includes(train.run.phase) ? CROSSING_COVER : 0);
   return shape.tiles.some((c) => c.tx === tx && c.ty === ty && meets(tail, reach - tail, c.a, c.len, L));
 }
 
@@ -251,14 +257,15 @@ function honk(train, events) {
 }
 
 // The alert: in service, 'suspended' while dangerTiles is not empty, else 'running'. On its start each passenger
-// loses trainScare (trainSuspended); on its end, trainResumed.
+// loses trainScare (trainSuspended); on its end, trainResumed (not when it ends because the circuit is out of service).
 function checkAlert(train, ctx, events) {
   const inService = IN_SERVICE.includes(train.status);
   const alert = inService && dangerTiles(train, ctx).size > 0;
   if (inService) train.status = alert ? 'suspended' : 'running';
   if (alert === !!train.alert) return;
   train.alert = alert;
-  events.push({ type: alert ? 'trainSuspended' : 'trainResumed', id: train.id });
+  // (the alert dropped because the circuit went out of service: it does not resume)
+  if (alert || inService) events.push({ type: alert ? 'trainSuspended' : 'trainResumed', id: train.id });
   if (!alert) return;
   const byId = byIdOf(ctx);
   for (const id of train.run.passengers) {
@@ -278,14 +285,22 @@ function stepTrain(train, ctx, dt, events) {
     }
   }
   dropGone(train, ctx);
+  placeQueueOf(train, ctx);
   checkAlert(train, ctx, events);
   stepDriver(train, shape, dt);
   run.t += dt;
   const inService = train.status === 'running';
   const suspended = train.status === 'suspended';
-  // an alert at the quay: the doors close, nobody gets on nor off, no departure
-  if (suspended && (['unloading', 'boarding'].includes(run.phase) || run.phase === 'doors' && run.doorsTo === 1)) doors(run, 0);
-  if (suspended && run.phase === 'departing') setPhase(run, 'idle');
+  // an alert at the quay: the doors close, nobody gets on nor off, no departure. Those who got on before the lap
+  // stay aboard: once it is over the doors open on 'boarding' again (run.reopen), not on 'unloading'.
+  if (suspended && (['unloading', 'boarding'].includes(run.phase) || run.phase === 'doors')) {
+    if (run.phase === 'boarding' || run.phase === 'doors' && run.doorsTo === 0) run.reopen = 'boarding';
+    if (run.phase !== 'doors' || run.doorsTo === 1) doors(run, 0);
+  }
+  if (suspended && run.phase === 'departing') {
+    run.reopen = 'boarding';
+    setPhase(run, 'idle');
+  }
   switch (run.phase) {
     case 'idle':
       if (inService && shape) doors(run, 1);
@@ -297,8 +312,14 @@ function stepTrain(train, ctx, dt, events) {
       const step = dt / BALANCE.trainDoorSec;
       run.doorsOpen = to > run.doorsOpen ? Math.min(to, run.doorsOpen + step) : Math.max(to, run.doorsOpen - step);
       if (run.doorsOpen !== to) break;
-      if (to === 1) setPhase(run, 'unloading');
-      else if (inService && shape && train.driver.state === 'driving') {
+      if (to === 1) {
+        // back to boarding after an alert (no lap done since they got on), else those aboard get off
+        const reopen = run.reopen === 'boarding' && inService && shape;
+        delete run.reopen;
+        setPhase(run, reopen ? 'boarding' : 'unloading');
+        if (reopen) run.firstAt = run.passengers.length ? 0 : null;
+      } else if (inService && shape && train.driver.state === 'driving') {
+        delete run.reopen;
         setPhase(run, 'departing');
         honk(train, events);
       } else setPhase(run, 'idle');

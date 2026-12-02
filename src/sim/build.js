@@ -86,6 +86,8 @@ export class Builder {
   placeZipline(start, end) {
     const r = checkZipline(this, start, end);
     if (!r.ok) return fail(r.reason);
+    const busy = this.#onCircuit([...r.geometry.towerTiles, ...r.geometry.platformTiles]);
+    if (busy) return fail(busy);
     if (!this.wallet.spend(r.price)) return fail('noMoney');
     const g = r.geometry;
     const id = `zip${this.nextId++}`;
@@ -96,6 +98,7 @@ export class Builder {
     };
     this.ziplines.set(id, z);
     markZipline(this.grid, z);
+    this.refreshTrains();
     return { ok: true, id };
   }
 
@@ -135,6 +138,15 @@ export class Builder {
       if (circuitTiles(train).some((c) => c.tx >= x0 && c.tx <= x1 && c.ty >= y0 && c.ty <= y1)) return true;
     }
     return false;
+  }
+
+  // Why a construction on these tiles cannot go, as far as the circuits go: 'trackBusy' when it touches one of the
+  // tiles a running circuit needs (#trackBusy), 'onTrack' when one is a track tile (a path only goes there: a level
+  // crossing); else null.
+  #onCircuit(tiles) {
+    if (tiles.some((c) => this.#trackBusy(c.tx, c.ty, c.tx, c.ty))) return 'trackBusy';
+    if (tiles.some((c) => this.grid.getTile(c.tx, c.ty)?.track)) return 'onTrack';
+    return null;
   }
 
   // Could the station go there? { ok } or { ok: false, reason, bad: [{tx, ty}] (its tiles at fault) } (also the
@@ -239,6 +251,8 @@ export class Builder {
     const rot = opts.rot != null ? turns(opts.rot) : autoPlatformRot(this, tx, ty) ?? 0;
     const c = checkPlatform(this, tx, ty, rot);
     if (!c.ok) return fail(c.reason);
+    const busy = this.#onCircuit(c.layout.tiles);
+    if (busy) return fail(busy);
     const price = opts.free ? 0 : BUILDING_DEFS.feedingPlatform.price;
     if (!this.wallet.spend(price)) return fail('noMoney');
     const id = `feedingPlatform${this.nextId++}`;
@@ -252,6 +266,7 @@ export class Builder {
     else this.#fillRect(x0, y0, x1, y1, id);
     this.buildings.set(id, b);
     markPlatform(this.grid, b);
+    this.refreshTrains();
     return { ok: true, id };
   }
 
@@ -260,6 +275,8 @@ export class Builder {
     const rot = opts.rot != null ? turns(opts.rot) : autoLabyrinthRot(this, tx, ty);
     const c = checkLabyrinth(this, tx, ty, rot);
     if (!c.ok) return fail(c.reason);
+    const busy = this.#onCircuit(c.layout.tiles);
+    if (busy) return fail(busy);
     const price = opts.free ? 0 : BUILDING_DEFS.labyrinth.price;
     if (!this.wallet.spend(opts.free ? 0 : c.cost)) return fail('noMoney');
     const id = `labyrinth${this.nextId++}`;
@@ -268,6 +285,7 @@ export class Builder {
     this.#fillRect(x0, y0, x1, y1, id);
     // a bit of path at its entrance and at its exit, where there was none
     for (const f of c.stubs) this.grid.setGround(f.tx, f.ty, 'path');
+    this.refreshTrains();
     return { ok: true, id };
   }
 
@@ -285,12 +303,15 @@ export class Builder {
   placeTunnel(start, end) {
     const r = checkTunnel(this.grid, this, start, end);
     if (!r.ok) return fail(r.reason);
+    const busy = this.#onCircuit([...r.tube, ...r.ramps]);
+    if (busy) return fail(busy);
     if (!this.wallet.spend(r.cost)) return fail('noMoney');
     for (const c of r.paths) this.grid.setGround(c.tx, c.ty, 'path');
     const id = `tun${this.nextId++}`;
     for (const c of r.tube) this.grid.setTunnel(c.tx, c.ty, id);
     for (const c of r.ramps) this.grid.setRamp(c.tx, c.ty, id, c.dx ? 'x' : 'y');
     this.tunnels.set(id, { id, tube: r.tube, ramps: r.ramps, price: r.tube.length * BALANCE.tunnelCostPerTile });
+    this.refreshTrains();
     return { ok: true, id };
   }
 
@@ -333,12 +354,15 @@ export class Builder {
   placeBridge(trace) {
     const r = checkBridge(this.grid, this, trace);
     if (!r.ok) return fail(r.reason);
+    const busy = this.#onCircuit([...r.deck, ...r.stairs]);
+    if (busy) return fail(busy);
     if (!this.wallet.spend(r.cost)) return fail('noMoney');
     for (const c of r.paths) this.grid.setGround(c.tx, c.ty, 'path');
     const id = `brg${this.nextId++}`;
     for (const c of r.deck) this.grid.setBridge(c.tx, c.ty, id);
     for (const s of r.stairs) this.grid.setStair(s.tx, s.ty, id, s.dx ? 'x' : 'y');
     this.bridges.set(id, { id, deck: r.deck, stairs: r.stairs, price: r.deck.length * BALANCE.bridgeCostPerTile });
+    this.refreshTrains();
     return { ok: true, id, cost: r.cost };
   }
 

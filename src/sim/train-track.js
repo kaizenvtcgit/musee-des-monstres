@@ -90,7 +90,10 @@ export function checkTrace(grid, builder, train, trace) {
     lastBend = i;
     const q = b.inner;
     const t = grid.getTile(q.tx, q.ty);
-    const solid = isStation(q) || (t && t.occupant && (builder.enclosures.get(t.occupant) || builder.buildings.get(t.occupant)))
+    // (only grass, a path or the track there, with nothing on it: not an enclosure, a building, a zipline, a
+    // labyrinth, a feeding platform, a bridge's stairs or a tunnel's ramp...)
+    const solid = isStation(q) || !t || t.occupant !== null || !['grass', 'path'].includes(t.ground)
+      || !!(t.bridge || t.tunnel || t.platform || t.stair || t.ramp)
       || [...builder.enclosures.values()].some((e) => containsTile(e, q.tx, q.ty));
     if (solid) return fail('trackCornerTooTight', loop[i]);
   }

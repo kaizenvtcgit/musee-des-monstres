@@ -38,7 +38,7 @@ describe('French strings', () => {
       'train.seeEnd', 'train.seeProblem', 'train.length', 'train.viewpoints', 'train.capacity', 'train.ticket', 'train.queue',
       'train.lastTours', 'train.tour', 'train.noTours', 'train.cutOff', 'train.demolish', 'train.suspended', 'train.resumed',
       'error.trackNotFree', 'error.trackCrossesItself', 'error.trackCornerTooTight', 'error.trackBendsTooClose', 'error.trackNotFromEnd',
-      'error.trackBusy', 'error.trackClosed', 'error.noStation', 'error.hasStation', 'error.stationNoPath',
+      'error.trackBusy', 'error.onTrack', 'error.trackClosed', 'error.noStation', 'error.hasStation', 'error.stationNoPath',
       'error.viewpointNotStraight', 'error.viewpointNoEnclosure', 'error.viewpointNoTrack',
       'error.occupied', 'error.outOfBounds', 'error.noMoney', 'error.nothing',
     ]) {
@@ -46,7 +46,13 @@ describe('French strings', () => {
     }
     expect(fr['error.trackCornerTooTight']).toBe("Virage trop serré contre l'enclos");
     expect(fr['error.trackBendsTooClose']).toBe('Virages trop rapprochés');
-    expect(fr['train.cutOff']).toContain('Tracez une allée par-dessus la voie pour créer un passage à niveau');
+    expect(fr['train.cutOff']).toContain('Trace une allée par-dessus la voie pour créer un passage à niveau');
+    // the game says « tu »; the titles of the spec
+    expect(fr['train.statusHelp.incomplete']).toBe('Relie la voie à l’entrée du quai pour fermer la boucle.');
+    expect(fr['train.status.blocked']).toBe('Circuit impraticable');
+    expect(fr['train.status.suspended']).toBe('Petit train suspendu : monstre en liberté');
+    expect(fr['error.onTrack']).toBe('Sur la voie du petit train');
+    for (const [k, v] of Object.entries(fr)) if (/^(train\.|tool\.train|error\.track)/.test(k)) expect(v, k).not.toMatch(/\b(vous|votre|vos)\b|ez\b/i);
   });
 
   it('no mojibake (broken accents) in strings', () => {

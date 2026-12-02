@@ -57,6 +57,9 @@ export function checkTunnel(grid, builder, start, end) {
   if (bad.length) return fail('tunnelBlocked', bad);
   const toward = (s, d) => ({ tx: s.tx, ty: s.ty, dx: d.tx - s.tx, dy: d.ty - s.ty });
   const ramps = [toward(line[first - 1], line[first]), toward(line[last + 1], line[last])];
+  // not on the Petit Train's track (a level crossing is a path, but no ramp goes there)
+  const onTrack = [...ramps, ...tube].filter((c) => grid.getTile(c.tx, c.ty).track);
+  if (onTrack.length) return fail('onTrack', onTrack);
   const paths = line.filter((c) => grid.isFree(c.tx, c.ty)).map(cell);
   const cost = tube.length * BALANCE.tunnelCostPerTile + paths.length * BALANCE.pathCost;
   return { ok: true, line, tube: tube.map(cell), ramps, paths, cost };

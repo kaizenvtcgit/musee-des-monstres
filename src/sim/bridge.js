@@ -70,6 +70,9 @@ export function checkBridge(grid, builder, trace) {
   const deck = trace.slice(first, last + 1).map(cell);
   const toward = (s, d) => ({ tx: s.tx, ty: s.ty, dx: d.tx - s.tx, dy: d.ty - s.ty });
   const stairs = [toward(trace[first - 1], trace[first]), toward(trace[last + 1], trace[last])];
+  // not on the Petit Train's track (a level crossing is a path, but no stairs go there)
+  const onTrack = [...stairs, ...deck].filter((c) => grid.getTile(c.tx, c.ty).track);
+  if (onTrack.length) return fail('onTrack', onTrack);
   // the foot of each flight of steps (the tile beyond, away from the deck): where one gets on and off
   const feet = stairs.map((s) => ({ tx: s.tx - s.dx, ty: s.ty - s.dy }));
   const badFeet = feet.filter((c) => (!grid.isFree(c.tx, c.ty) && !(grid.isPath(c.tx, c.ty) && grid.getTile(c.tx, c.ty).occupant === null)) || platformFootAt(builder, c.tx, c.ty));
