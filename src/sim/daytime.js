@@ -35,3 +35,12 @@ export function untilEvening(time) {
   const u = c.u < start ? start - c.u : 1 - c.u + start;
   return u * BALANCE.dayLengthSec;
 }
+
+// The test mode's button (src/render/ui.js): the time (s) of the coming evening, fully dark, by day; of the next
+// morning in the evening.
+export function switchDayNight(time) {
+  const len = BALANCE.dayLengthSec;
+  const c = dayClock(time);
+  if (c.dark >= 0.5) return (c.day + 1) * len;
+  return (c.u < DUSK_TO ? c.day : c.day + 1) * len + DUSK_TO * len;
+}

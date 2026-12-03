@@ -14,6 +14,7 @@ import { sendCar, updateParking, placeParking, demolishParking } from './parking
 import { layoutOf, updateFeedingShows, leaveShow } from './feeding.js';
 import { updateVeillees } from './veillee.js';
 import { updateToilets } from './toilets.js';
+import { updateFirstAids } from './firstaid.js';
 import { newWeather, updateWeather } from './weather.js';
 import { updateRefuges } from './refuge.js';
 import { updateTrains, releaseTrain } from './train.js';
@@ -311,6 +312,8 @@ export class World {
     updateVeillees(this.ctx, dt, this.events);
     // the toilets' cabins (src/sim/toilets.js): the ones whose visitor is gone freed
     updateToilets(this.ctx, dt);
+    // the first-aid posts (src/sim/firstaid.js): their nurse, their patient, their doors and their blind
+    updateFirstAids(this.ctx, dt);
     // the weather (src/sim/weather.js): a shower, the visitors near a rain shelter run to it (src/sim/refuge.js)
     updateWeather(this.weather, dt, this.events);
     updateRefuges(this.ctx, dt, this.weather);

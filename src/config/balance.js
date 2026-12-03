@@ -109,6 +109,23 @@ export const BALANCE = {
   parkMapReadChance: 0.2, // of a visitor walking past it, once a visit
   parkMapReadSec: 3,
   parkMapSatisfaction: 0.03,
+  // the first-aid post (src/sim/firstaid.js) and what sends a visitor there (src/sim/injury.js)
+  firstAidCost: 2000,
+  boboChance: 0.08, // of the visitors: a small injury (a fall, a sting) at some point of their visit
+  boboFrom: 40, // s of its visit
+  boboTo: 250,
+  malaiseAfter: 200, // s of its visit: then, once, it may feel faint (the heat, tiredness)
+  malaiseChance: 0.33,
+  careSec: 10, // behind the lowered blind
+  careBonus: 0.25, // + satisfaction once cared for
+  hurtDrain: 0.15, // - satisfaction of one hurt with no post to go to
+  firstAidQueueMax: 4,
+  // the banquet (src/sim/banquet.js): eating seated what one bought at a snack stand
+  banquetCost: 3000,
+  banquetRadius: 25, // tiles from the snack stand, at most
+  banquetEatSec: 20,
+  banquetBonus: 0.1, // + satisfaction after a meal at a table
+  banquetShelter: 10, // standing places under its shelter when it rains
   // the weather (src/sim/weather.js): a shower now and then
   rainEverySec: [240, 480],
   rainSec: [40, 70],

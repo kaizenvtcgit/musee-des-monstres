@@ -1,10 +1,19 @@
 // Things that can also stand on a path tile, at its edge, without blocking it (the visitors walk past them):
-// the cash machine and the information lecterns. Such a building has `onPath: true` and takes no tile of the grid
-// (the tile stays a path); `rot` says which way it faces, and it stands at the edge behind it.
-import { turns } from './facing.js';
+// the cash machine, the information lecterns and the drinking fountain. Such a building has `onPath: true` and takes
+// no tile of the grid (the tile stays a path); `rot` says which way it faces, and it stands at the edge behind it.
+import { turns, turnOffset } from './facing.js';
 import { containsTile } from './enclosure.js';
 
-export const PATH_FURNITURE = new Set(['atm', 'lectern']);
+export const PATH_FURNITURE = new Set(['atm', 'lectern', 'fountain']);
+
+// How far (tiles) from the middle of its tile it stands, toward its back edge: 0.3 m short of it (2.5 m tiles).
+export const PATH_EDGE = 0.5 - 0.3 / 2.5;
+
+// Where it stands on its tile, from the middle of the tile (tiles): { dx, dy }, `d` tiles toward its back.
+export function pathEdgeOffset(b, d = PATH_EDGE) {
+  const back = turnOffset(0, -1, b.rot ?? 0);
+  return { dx: back.dx * d, dy: back.dy * d };
+}
 
 const SIDES = [[0, 1], [-1, 0], [0, -1], [1, 0]]; // the front of quarter turn q (src/sim/facing.js)
 

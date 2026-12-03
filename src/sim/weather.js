@@ -49,3 +49,21 @@ export function rainAmount(w) {
   if (!isRaining(w)) return 0;
   return Math.max(0, Math.min(1, (w.len - w.left) / RAMP_SEC, w.left / RAMP_SEC));
 }
+
+// The test mode's button (src/render/ui.js): a shower that lasts until stopRain (a very long one).
+const HELD_SEC = 1e6;
+export function startRain(w) {
+  if (w.left > HELD_SEC / 2) return;
+  // (one already under way goes on, held; else it starts, coming in over RAMP_SEC)
+  w.len = isRaining(w) ? HELD_SEC + (w.len - w.left) : HELD_SEC;
+  w.left = HELD_SEC;
+}
+
+// The shower under way stops, going over RAMP_SEC; the next one is drawn as usual (updateWeather).
+export function stopRain(w) {
+  if (!isRaining(w)) return;
+  w.left = Math.min(w.left, RAMP_SEC);
+}
+
+// Whether it rains and is not already stopping (the test mode's button shows "stop the rain").
+export const rainGoingOn = (w) => w.left > RAMP_SEC;

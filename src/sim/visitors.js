@@ -18,6 +18,9 @@ import { fountainTile, joinFountain, updateFountainVisitor } from './fountain.js
 import { toiletsTile, joinToilets, updateToiletsVisitor } from './toilets.js';
 import { enterRefuge, updateRefugeVisitor, rainDrain } from './refuge.js';
 import { readParkMap } from './parkmap.js';
+import { ensureInjury, updateInjury, hurtWithNoPost } from './injury.js';
+import { firstAidTile, joinFirstAid, updateFirstAidVisitor } from './firstaid.js';
+import { banquetTile, goEat, joinBanquet, updateBanquetVisitor } from './banquet.js';
 
 // tiles / s (2.5 m per tile in the 3D view): a brisk walk, 1.5 m/s, and a run, 3.4 m/s, matching the stride of
 // their walk and run animations (ANIM_FPS.person, src/render/sprites.js), so their feet do not slide
@@ -32,10 +35,12 @@ const MAX_AGE_SEC = 300;
 const HUNGRY_AFTER_SEC = 150;
 const STUCK_GIVE_UP_SEC = 20;
 // where one sees to its needs (src/sim/needs.js), besides the snack stands for a drink
-const THIRST_SERVICES = ['fountain'];
+const THIRST_SERVICES = ['fountain', 'banquet']; // (the banquet's fountain: src/sim/banquet.js)
 const TOILET_SERVICES = ['toilets'];
 // the tile to walk to, for a service that has its own (null: the path tile next to it nearest to the visitor)
 const serviceTile = (ctx, b) => {
+  if (b.type === 'firstAid') return firstAidTile(ctx.grid, b) ?? false;
+  if (b.type === 'banquet') return banquetTile(ctx.grid, b) ?? false;
   if (b.type === 'fountain') return fountainTile(ctx.grid, b) ?? false;
   if (b.type === 'toilets') return toiletsTile(ctx.grid, b) ?? false;
   return null;
@@ -61,7 +66,7 @@ export function createVisitor(entrance, variant = 0) {
     state: 'walking', // 'walking' | 'watching' | 'shopping' | 'maze' | 'golf' | 'veillee' | 'fleeing' | 'leaving' | 'gone'
     //                   (came by car: 'arriving' from the car park to the entrance, 'toCar' back to it)
     //                   (the Petit Train, src/sim/train.js: 'queuing' at its station, 'riding' aboard, with v.ride)
-    mood: 'happy', // 'happy' | 'bored' | 'hungry' | 'thirsty' | 'pressed' | 'scared' (its needs: src/sim/needs.js)
+    mood: 'happy', // 'happy' | 'bored' | 'hungry' | 'thirsty' | 'pressed' | 'scared' | 'hurt' (its needs: src/sim/needs.js)
     satisfaction: 0.4,
     path: null,
     target: null, // { kind: 'enclosure'|'snack'|'souvenir'|'show'|'train'|'exit', id?, tile }
@@ -87,11 +92,19 @@ export function scare(visitor) {
   // (at the mini-golf, src/sim/minigolf.js, its staff keeps an eye on the players: they finish their round)
   // (at the Veillée des légendes, src/sim/veillee.js, the story holds them: they stay seated)
   // (at the toilets, src/sim/toilets.js, it sees to its need first)
-  if (['gone', 'fleeing', 'maze', 'golf', 'veillee', 'riding', 'toilets'].includes(visitor.state)) return;
+  // (at the first-aid post, src/sim/firstaid.js, it is in a safe place)
+  if (['gone', 'fleeing', 'maze', 'golf', 'veillee', 'riding', 'toilets', 'firstAid'].includes(visitor.state)) return;
   // scared in the queue of the Petit Train, it leaves it (the train drops its id) from its tile
   if (visitor.state === 'queuing') visitor.pos = { x: visitor.tile.tx, y: visitor.tile.ty };
+  // at a banquet (src/sim/banquet.js), it runs off from the path in front of it
+  if (visitor.state === 'banquet') {
+    const t = visitor.feast?.from ?? visitor.tile;
+    Object.assign(visitor, { pos: { x: t.tx, y: t.ty }, tile: { tx: t.tx, ty: t.ty }, feast: null, route: null });
+  }
   visitor.state = 'fleeing';
   visitor.mood = 'scared';
+  // a fright (src/sim/injury.js): it runs to a first-aid post if there is one
+  visitor.hurt = { kind: 'fright' };
   visitor.satisfaction = Math.max(0, visitor.satisfaction - 0.5);
   visitor.target = null;
   visitor.path = null;
@@ -123,6 +136,15 @@ export function updateVisitor(v, ctx, dt) {
   // thirsty, needing the toilets (src/sim/needs.js): less pleased until it has seen to it
   ensureNeeds(v, ctx.rng);
   needDrain(v, dt);
+  // hurt (src/sim/injury.js): a small injury or feeling faint, now and then; with no first-aid post, it walks on
+  ensureInjury(v);
+  updateInjury(v);
+  if (v.hurt && !hurtTarget(v, ctx)) hurtWithNoPost(v);
+  else if (v.hurt && (v.state === 'walking' || v.state === 'leaving') && v.target?.kind !== 'firstAid') {
+    v.state = 'walking';
+    v.target = null;
+    v.path = null;
+  }
   // and out in the rain (src/sim/weather.js, refuge.js)
   rainDrain(v, ctx, dt);
 
@@ -153,6 +175,18 @@ export function updateVisitor(v, ctx, dt) {
   // at the toilets (src/sim/toilets.js): in line, in a cabin, out
   if (v.state === 'toilets') {
     updateToiletsVisitor(v, ctx, dt);
+    updateMood(v);
+    return;
+  }
+  // at a banquet (src/sim/banquet.js): eating at a table, drinking at its fountain, under its shelter
+  if (v.state === 'banquet') {
+    updateBanquetVisitor(v, ctx, dt);
+    updateMood(v);
+    return;
+  }
+  // at the first-aid post (src/sim/firstaid.js): waiting, cared for, out
+  if (v.state === 'firstAid') {
+    updateFirstAidVisitor(v, ctx, dt);
     updateMood(v);
     return;
   }
@@ -241,6 +275,7 @@ function answerShowCall(v, ctx) {
 
 function updateMood(v) {
   if (v.state === 'fleeing') v.mood = 'scared';
+  else if (v.hurt) v.mood = 'hurt';
   else if (needOf(v) === 'thirst') v.mood = 'thirsty';
   else if (needOf(v) === 'toilet') v.mood = 'pressed';
   else if (v.age > HUNGRY_AFTER_SEC && !v.ate) v.mood = 'hungry';
@@ -309,6 +344,12 @@ export function enclosureAppeal(e, ctx) {
 
 function chooseTarget(v, ctx) {
   const { rng } = ctx;
+  // hurt, or fleeing a monster: to the nearest first-aid post; fleeing with none, out of the park
+  const care = v.hurt && hurtTarget(v, ctx);
+  if (care) {
+    v.target = care;
+    return;
+  }
   if (v.state === 'fleeing') {
     v.target = exitTarget(ctx);
     return;
@@ -384,6 +425,12 @@ function chooseTarget(v, ctx) {
 
 // Thirsty: to the nearest drinking fountain (free) or snack stand (a drink, bought); needing the toilets: to the
 // nearest toilets. False if there is none.
+// The nearest first-aid post whose entrance is on a path, as a target (null: none).
+function hurtTarget(v, ctx) {
+  const s = nearestService(ctx, v, ['firstAid'], serviceTile);
+  return s && { kind: 'firstAid', id: s.b.id, tile: s.tile };
+}
+
 function needTarget(v, ctx) {
   const need = needOf(v);
   if (!need) return false;
@@ -444,7 +491,7 @@ export function takeCash(v, ctx) {
 
 function move(v, ctx, dt) {
   // (fleeing, or running to a shelter from the rain)
-  let budget = (v.state === 'fleeing' ? FLEE_SPEED : v.target?.kind === 'refuge' ? RUN_SPEED : WALK_SPEED) * dt;
+  let budget = (v.state === 'fleeing' ? FLEE_SPEED : v.target?.kind === 'refuge' || v.target?.what === 'shelter' ? RUN_SPEED : WALK_SPEED) * dt;
   while (budget > 0) {
     if (v.path.length === 0) {
       arrive(v, ctx);
@@ -555,6 +602,19 @@ function arrive(v, ctx) {
     if (!joinToilets(v, ctx, ctx.builder.buildings.get(target.id))) v.target = null;
     return;
   }
+  if (target.kind === 'banquet') {
+    // at its foot: in, to its place, its fountain or its shelter (src/sim/banquet.js); gone or lost, it forgets it
+    if (!joinBanquet(v, ctx, ctx.builder.buildings.get(target.id))) v.target = null;
+    return;
+  }
+  if (target.kind === 'firstAid') {
+    // at its foot: in its queue (src/sim/firstaid.js); gone or its queue full, as if there were no post
+    if (!joinFirstAid(v, ctx, ctx.builder.buildings.get(target.id))) {
+      hurtWithNoPost(v);
+      v.target = null;
+    }
+    return;
+  }
   if (target.kind === 'fountain') {
     // in front of the drinking fountain: to a post, or waiting for one (src/sim/fountain.js); gone, it forgets it
     if (!joinFountain(v, ctx, ctx.builder.buildings.get(target.id))) v.target = null;
@@ -571,6 +631,8 @@ function arrive(v, ctx) {
   if (target.kind === 'snack' && ctx.builder.buildings.has(target.id)) {
     ctx.wallet.earn(BALANCE.snackPrice * (v.cash ? BALANCE.atmSpendBonus : 1));
     v.ate = true;
+    // with a banquet near, a place left: it goes and eats there (src/sim/banquet.js)
+    if (goEat(v, ctx)) return;
     v.state = 'shopping';
     v.timer = SHOP_SEC;
     return;

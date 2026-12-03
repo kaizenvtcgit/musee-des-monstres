@@ -75,3 +75,48 @@ describe('the Kelpie\'s drinking fountain', () => {
     expect(Math.hypot(v.pos.x - v.tile.tx, v.pos.y - v.tile.ty)).toBeLessThan(0.1);
   });
 });
+
+// On a path (src/sim/pathfurniture.js): at the edge of its tile, which stays a path; one drinks on that tile.
+describe('the drinking fountain on a path', () => {
+  function onPath() {
+    const grid = new Grid(20, 20);
+    const wallet = new Wallet(100000);
+    const builder = new Builder(grid, wallet);
+    for (let x = 0; x <= 15; x++) builder.placePath(x, 10);
+    const visitors = [];
+    const ctx = { grid, builder, wallet, monsters: new Map(), visitors, entrance: { tx: 0, ty: 10 }, rng: createRng(5) };
+    const r = builder.placeBuilding('fountain', 8, 10);
+    return { ctx, r, b: builder.buildings.get(r.id) };
+  }
+
+  it('goes on a path tile, its back to the grass, the tile still a path', () => {
+    const { ctx, r, b } = onPath();
+    expect(r.ok).toBe(true);
+    expect(b.onPath).toBe(true);
+    expect(ctx.grid.isPath(8, 10)).toBe(true);
+    expect(ctx.grid.isWalkable(8, 10)).toBe(true);
+    expect(fountainTile(ctx.grid, b)).toEqual({ tx: 8, ty: 10 });
+    // its posts on its own tile, on its side of the path (its back to the grass at +y): the other half left free
+    expect(b.rot).toBe(2);
+    const s = fountainSpots(ctx.grid, b);
+    for (const p of [s.drink, s.bottle]) {
+      expect(Math.round(p.x)).toBe(8);
+      expect(p.y).toBeGreaterThanOrEqual(10);
+      expect(p.y).toBeLessThan(10.45);
+    }
+  });
+
+  it('the thirsty drink at it, the others walk past', () => {
+    const { ctx } = onPath();
+    const vs = [thirsty(ctx, { tx: 3, ty: 10 }), thirsty(ctx, { tx: 13, ty: 10 })];
+    for (let i = 0; i < 600 && !vs.every((v) => v.needs.drank); i++) step(ctx);
+    expect(vs.every((v) => v.needs.drank)).toBe(true);
+  });
+
+  it('is taken down like the cash machine (the path stays)', () => {
+    const { ctx, b } = onPath();
+    expect(ctx.builder.demolish(8, 10)).toEqual({ ok: true, id: b.id });
+    expect(ctx.builder.buildings.has(b.id)).toBe(false);
+    expect(ctx.grid.isPath(8, 10)).toBe(true);
+  });
+});

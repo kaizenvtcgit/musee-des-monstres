@@ -44,6 +44,9 @@ import { seatedPose } from './train3d.js';
 import { dayClock } from '../sim/daytime.js';
 import { buildToilets, buildFountain, buildRefuge } from './services3d.js';
 import { buildParkMap } from './parkmap3d.js';
+import { buildFirstAid, buildBanquet, tablePlace, layOnTable, dressNurse, NURSE_MODEL, ROOF_HIDE_DIST } from './firstaid3d.js';
+import { firstAidView } from '../sim/firstaid.js';
+import { feastPose } from '../sim/banquet.js';
 import { createRain } from './rain3d.js';
 import { toiletsView, toiletsOf } from '../sim/toilets.js';
 import { refugePoint, REFUGE_PLACES } from '../sim/refuge.js';
@@ -89,6 +92,8 @@ const CLIPS = {
 };
 // Clips authored backwards (the golem's walk: its supporting foot moves forward): played the other way.
 const REVERSED = { golem: ['walk'] };
+// the park's services and their models (src/assets/3d/*.glb.json)
+const SERVICE_MODELS = { toilets: 'toilettes', fountain: 'borne-eau', refuge: 'refuge', parkMap: 'plan-parc', firstAid: 'poste-secours', banquet: 'banquet' };
 const VISITOR_MODELS = ['person-men-casual_2', 'person-women-casual', 'person-men-suit', 'person-women-formal'];
 const KEEPER_MODEL = 'person-men-worker';
 const VENDOR_MODEL = 'vendor-snack';
@@ -843,17 +848,18 @@ export class ParkScene {
         v.g = buildVeillee(m.scene, b, T);
         group.add(v.g);
       }).catch((err) => console.error(err));
-    } else if (['toilets', 'fountain', 'refuge', 'parkMap'].includes(b.type)) {
+    } else if (['toilets', 'fountain', 'refuge', 'parkMap', 'firstAid', 'banquet'].includes(b.type)) {
       // the park's services (src/render3d/services3d.js, parkmap3d.js): their doors, water, rain and page moved
       // by syncServices
       const s = { b, g: null };
       acc.services?.push(s);
-      const name = { toilets: 'toilettes', fountain: 'borne-eau', refuge: 'refuge', parkMap: 'plan-parc' }[b.type];
+      const name = SERVICE_MODELS[b.type];
       const rot = tileRot(this.world.grid, b);
       this.model(name).then((m) => {
         if (!this.live(group)) return; // rebuilt meanwhile
         s.g = b.type === 'toilets' ? buildToilets(m, b, T) : b.type === 'fountain' ? buildFountain(m, b, T, rot)
-          : b.type === 'refuge' ? buildRefuge(m, b, T) : buildParkMap(m, b, T, rot);
+          : b.type === 'refuge' ? buildRefuge(m, b, T) : b.type === 'firstAid' ? buildFirstAid(m, b, T)
+          : b.type === 'banquet' ? buildBanquet(m, b, T) : buildParkMap(m, b, T, rot);
         if (b.type === 'parkMap') this.mapKey = null;
         group.add(s.g);
       }).catch((err) => console.error(err));
@@ -1553,7 +1559,7 @@ export class ParkScene {
       this.ziplineKit().then((kit) => this.portraits.set(id, this.snapshot(makeTower(kit, 0), 96, 96))).catch((err) => console.error(err));
       return null;
     }
-    const service = { toilets: 'toilettes', fountain: 'borne-eau', refuge: 'refuge', parkMap: 'plan-parc' }[key];
+    const service = SERVICE_MODELS[key];
     if (service) {
       this.model(service).then((m) => this.portraits.set(id, this.snapshot(m.scene.clone(true), 96, 96, new THREE.Vector3(0.3, 0.8, 1)))).catch((err) => console.error(err));
       return null;
@@ -1642,14 +1648,25 @@ export class ParkScene {
       if (v.state === 'veillee' && v.veil?.phase === 'seated') continue;
       // (in a cabin of the toilets, behind its closed door: not seen; seated in a rain shelter: syncVeillees)
       if (v.loo?.hidden || (v.state === 'sheltering' && v.shelter?.seated)) continue;
+      // (at the first-aid post behind its lowered blind, or on its table; seated at a banquet: syncVeillees)
+      if (v.aid?.hidden || v.aid?.pose || (v.state === 'banquet' && feastPose(v, this.world.builder.buildings.get(v.feast?.id))?.seated)) continue;
       const k = [...v.id].reduce((s, c) => s * 31 + c.charCodeAt(0), 7) >>> 0;
       items.push({ id: v.id, kind: 'visitor', x: v.pos.x, y: v.pos.y, y3: this.heightOf(v), model: this.modelOf({ kind: 'visitor', id: v.id }), walk: v.state === 'fleeing' || v.target?.kind === 'refuge' ? 'Run' : 'Walk', idle: 'Idle', h: 1.62 + (k % 7) * 0.04, face: this.showFacing(v), ...this.follow(v.id) });
+    }
+    // the nurse of each first-aid post (src/sim/firstaid.js)
+    for (const b of this.world.builder.buildings.values()) {
+      const n = b.type === 'firstAid' && b.care?.nurse;
+      if (!n || !near(n.x, n.y)) continue;
+      items.push({ id: `nurse:${b.id}`, kind: 'nurse', x: n.x, y: n.y, model: NURSE_MODEL, walk: 'Walk', idle: 'Idle', h: 1.68, nurse: true });
     }
     for (const kp of this.world.keepers) {
       if (!kp.pos || !near(kp.pos.x, kp.pos.y)) continue;
       items.push({ id: kp.id, kind: 'keeper', x: kp.pos.x, y: kp.pos.y, y3: this.heightOf(kp), model: KEEPER_MODEL, walk: kp.state === 'chasing' ? 'Run' : 'Walk', idle: 'Idle', h: 1.8, ...this.follow(kp.id), icon: kp.state === 'chasing' ? 'bubble-alert' : null });
     }
-    this.sync(this.people, items, (it) => this.spawn(it.model, it.h), dt);
+    this.sync(this.people, items, (it) => this.spawn(it.model, it.h).then((e) => {
+      if (it.nurse) dressNurse(e.obj);
+      return e;
+    }), dt);
   }
 
   // The height of a visitor (m), always the same for a given visitor (as syncPeople draws it).
@@ -1730,6 +1747,8 @@ export class ParkScene {
       const d = b && toiletsOf(b).point(TOILETS_CABINS[v.loo.cabin].threshold.x, TOILETS_CABINS[v.loo.cabin].threshold.z);
       return d ? toward(d.x, d.y) : null;
     }
+    // standing at a banquet: at the end of its table, at its fountain
+    if (v.state === 'banquet') return feastPose(v, this.world.builder.buildings.get(v.feast?.id))?.face ?? null;
     if (v.state === 'sheltering' && v.shelter?.phase === 'wait') {
       const b = this.world.builder.buildings.get(v.shelter.id);
       return b ? quarterAngle(b.rot ?? 0) : null;
@@ -2012,19 +2031,33 @@ export class ParkScene {
       const b = this.world.builder.buildings.get(v.shelter.id);
       if (b) seated.set(v.id, { v, b, refuge: true });
     }
-    for (const [id, { v, b, refuge }] of seated) {
+    // and those at a banquet's table (src/sim/banquet.js), and on a first-aid post's table (src/sim/firstaid.js)
+    for (const v of this.world.visitors) {
+      if (Math.hypot(v.pos.x * T - px, v.pos.y * T - pz) > r) continue;
+      if (v.state === 'banquet') {
+        const b = this.world.builder.buildings.get(v.feast?.id);
+        const pose = feastPose(v, b);
+        if (pose?.seated) seated.set(v.id, { v, b, feast: pose });
+      } else if (v.state === 'firstAid' && v.aid?.pose && !v.aid.hidden) {
+        const b = this.world.builder.buildings.get(v.aid.id);
+        if (b) seated.set(`${v.id}:${v.aid.pose}`, { v, b, aid: v.aid.pose });
+      }
+    }
+    for (const [id, { v, b, refuge, feast, aid }] of seated) {
       let p = this.veilleeSeated.get(id);
       if (!p) {
         p = { e: null, hipsY: 0.5 };
         this.veilleeSeated.set(id, p);
-        this.spawn(this.modelOf({ kind: 'visitor', id }), this.visitorHeight(id)).then((e) => {
+        // (the same body as when it walks: its own id)
+        this.spawn(this.modelOf({ kind: 'visitor', id: v.id }), this.visitorHeight(v.id)).then((e) => {
           if (this.veilleeSeated.get(id) !== p) return;
           if (e.actions.Idle) {
             e.actions.Idle.reset().play();
             e.mixer.update(0);
             e.actions.Idle.paused = true;
           }
-          seatedPose(e.obj);
+          // (lying on a care table: standing as modelled, laid down by layOnTable)
+          if (!aid || aid === 'sit') seatedPose(e.obj);
           let hips = null;
           e.obj.traverse((o) => { if (!hips && o.isBone && /Hips/.test(o.name)) hips = o; });
           e.obj.updateMatrixWorld(true);
@@ -2035,6 +2068,20 @@ export class ParkScene {
         continue;
       }
       if (!p.e) continue;
+      if (feast) {
+        p.e.obj.position.set(feast.x * T - Math.sin(feast.face) * SEAT_BACK, feast.h + SEAT_HIP - p.hipsY, feast.y * T - Math.cos(feast.face) * SEAT_BACK);
+        p.e.obj.rotation.y = feast.face;
+        continue;
+      }
+      if (aid) {
+        const q = tablePlace(b, T);
+        if (aid === 'lie') layOnTable(p.e.obj, q, this.visitorHeight(v.id));
+        else {
+          p.e.obj.position.set(q.x - Math.sin(q.faceOut) * SEAT_BACK, q.y + SEAT_HIP - p.hipsY, q.z - Math.cos(q.faceOut) * SEAT_BACK);
+          p.e.obj.rotation.y = q.faceOut;
+        }
+        continue;
+      }
       if (refuge) {
         const s = REFUGE_PLACES[v.shelter.place];
         const q = refugePoint(b, s);
@@ -2076,6 +2123,14 @@ export class ParkScene {
       if (b.type === 'toilets') {
         g.userData.setDoors(toiletsView(b).doors);
         g.userData.setLit(lit);
+      } else if (b.type === 'firstAid') {
+        const view = firstAidView(b);
+        g.userData.setDoors(view);
+        g.userData.setStore(view.store);
+        g.userData.setLit(lit);
+        // (the camera near: its roof hidden, to see inside)
+        const cam = this.camera?.position;
+        g.userData.setRoof(!cam || Math.hypot(cam.x - g.position.x, cam.y, cam.z - g.position.z) >= ROOF_HIDE_DIST);
       } else if (b.type === 'refuge') {
         g.userData.setRain(raining);
         g.userData.setLit(lit);
@@ -2361,6 +2416,7 @@ export class ParkScene {
   }
 
   render(camera) {
+    this.camera = camera; // (syncServices: the first-aid posts' roofs)
     this.updateForest(camera);
     this.renderer.render(this.s3, camera);
   }

@@ -14,6 +14,7 @@ import { BALANCE } from '../config/balance.js';
 import { REFUGE_CENTRE, REFUGE_ENTRY, REFUGE_STAND, REFUGE_SEATS } from '../config/services.js';
 import { footprint } from './footprint.js';
 import { walkStraight } from './parking.js';
+import { banquetTile, shelterOf, feastSheltered } from './banquet.js';
 
 const FP = footprint({
   dxs: [-1, 0, 1], dys: [0, 1], centre: REFUGE_CENTRE, foot: { dx: 0, dy: 2 },
@@ -58,26 +59,32 @@ export function refugeTile(grid, b) {
   return grid.inBounds(f.tx, f.ty) && grid.isPath(f.tx, f.ty) ? { ...f } : null;
 }
 
-// It rains: the visitors out in the open, near a shelter with a place left, run to it (the nearest).
+// It rains: the visitors out in the open, near a shelter with a place left, run to it (the nearest). A banquet's
+// shelter is one too (src/sim/banquet.js: its standing places under its roof).
+const sheltersOf = (ctx) => [...ctx.builder.buildings.values()].filter((b) => (b.type === 'refuge' && refugeTile(ctx.grid, b)) || (b.type === 'banquet' && banquetTile(ctx.grid, b)));
+const goingToShelter = (v) => v.target?.kind === 'refuge' || (v.target?.kind === 'banquet' && v.target.what === 'shelter');
+
 export function seekShelter(ctx) {
-  const refuges = [...ctx.builder.buildings.values()].filter((b) => b.type === 'refuge' && refugeTile(ctx.grid, b));
-  if (!refuges.length) return;
+  const shelters = sheltersOf(ctx);
+  if (!shelters.length) return;
   for (const v of ctx.visitors ?? []) {
     if (v.state !== 'walking' && v.state !== 'watching') continue;
-    if (v.target?.kind === 'refuge') continue;
+    if (goingToShelter(v)) continue;
     let best = null;
-    for (const b of refuges) {
+    for (const b of shelters) {
       const d = Math.hypot((b.x0 + b.x1) / 2 - v.pos.x, (b.y0 + b.y1) / 2 - v.pos.y);
       if (d > BALANCE.refugeRadius || (best && d >= best.d)) continue;
-      const place = placesOf(ctx, b).findIndex((x) => !x);
+      const place = (b.type === 'refuge' ? placesOf(ctx, b) : shelterOf(ctx, b)).findIndex((x) => !x);
       if (place >= 0) best = { b, d, place };
     }
     if (!best) continue;
-    best.b.places[best.place] = v.id;
+    const { b, place } = best;
+    (b.type === 'refuge' ? b.places : b.shelter)[place] = v.id;
     // (watching: it stops; its target forgotten)
     v.state = 'walking';
     v.timer = 0;
-    v.target = { kind: 'refuge', id: best.b.id, tile: refugeTile(ctx.grid, best.b), place: best.place };
+    v.target = b.type === 'refuge' ? { kind: 'refuge', id: b.id, tile: refugeTile(ctx.grid, b), place }
+      : { kind: 'banquet', id: b.id, tile: banquetTile(ctx.grid, b), what: 'shelter', place };
     v.path = null;
   }
 }
@@ -132,7 +139,7 @@ export function updateRefuges(ctx, dt, weather) {
   if (!ctx.raining) {
     weather.seekT = 0;
     // the rain over: those still on their way forget it
-    for (const v of ctx.visitors ?? []) if (v.target?.kind === 'refuge' && v.state === 'walking') Object.assign(v, { target: null, path: null });
+    for (const v of ctx.visitors ?? []) if (goingToShelter(v) && v.state === 'walking') Object.assign(v, { target: null, path: null });
     return;
   }
   weather.seekT = (weather.seekT ?? 0) - dt;
@@ -143,5 +150,6 @@ export function updateRefuges(ctx, dt, weather) {
 
 // Out in the rain: less pleased.
 export function rainDrain(v, ctx, dt) {
-  if (ctx.raining && OUTDOORS.has(v.state)) v.satisfaction = Math.max(0, v.satisfaction - BALANCE.rainDrainPerSec * dt);
+  // (at a banquet: out of its shelter, eating or drinking in the open)
+  if (ctx.raining && (OUTDOORS.has(v.state) || (v.state === 'banquet' && !feastSheltered(v)))) v.satisfaction = Math.max(0, v.satisfaction - BALANCE.rainDrainPerSec * dt);
 }

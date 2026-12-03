@@ -15,6 +15,8 @@ import { checkLabyrinth, autoLabyrinthRot, labyrinthOf } from './labyrinth.js';
 import { checkMinigolf, autoMinigolfRot, minigolfOf } from './minigolf.js';
 import { checkVeillee, autoVeilleeRot, veilleeOf, newShow } from './veillee.js';
 import { checkToilets, autoToiletsRot, newCabins } from './toilets.js';
+import { checkFirstAid, autoFirstAidRot, newCare } from './firstaid.js';
+import { checkBanquet, autoBanquetRot, newSeats, newShelter } from './banquet.js';
 import { checkRefuge, autoRefugeRot, newPlaces } from './refuge.js';
 
 const BUILDING_DEFS = {
@@ -37,6 +39,10 @@ const BUILDING_DEFS = {
   veillee: { price: BALANCE.veilleeCost },
   // the toilets, 3 x 3 (their tiles: toiletsLayout in toilets.js)
   toilets: { price: BALANCE.toiletsCost },
+  // the Unicorn's first-aid post, 3 x 3 (its tiles: firstAidLayout in firstaid.js)
+  firstAid: { price: BALANCE.firstAidCost },
+  // the Pilferers' banquet, 7 x 6 (its tiles: banquetLayout in banquet.js)
+  banquet: { price: BALANCE.banquetCost },
   // the gargoyle's rain shelter, 3 x 2 (its tiles: refugeLayout in refuge.js)
   refuge: { price: BALANCE.refugeCost },
 };
@@ -609,6 +615,8 @@ export class Builder {
     if (type === 'veillee') return this.#placeVeillee(tx, ty, opts);
     if (type === 'refuge') return this.#placeFootprint('refuge', checkRefuge, autoRefugeRot, tx, ty, opts, () => ({ places: newPlaces() }));
     if (type === 'toilets') return this.#placeFootprint('toilets', checkToilets, autoToiletsRot, tx, ty, opts, () => ({ cabins: newCabins() }));
+    if (type === 'firstAid') return this.#placeFootprint('firstAid', checkFirstAid, autoFirstAidRot, tx, ty, opts, () => ({ care: newCare() }));
+    if (type === 'banquet') return this.#placeFootprint('banquet', checkBanquet, autoBanquetRot, tx, ty, opts, () => ({ seats: newSeats(), fountain: null, shelter: newShelter() }));
     const def = BUILDING_DEFS[type];
     const x1 = tx + def.size - 1, y1 = ty + def.size - 1;
     if (!this.grid.inBounds(tx, ty) || !this.grid.inBounds(x1, y1)) return fail('outOfBounds');

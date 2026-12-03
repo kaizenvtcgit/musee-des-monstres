@@ -1,4 +1,4 @@
-// Measures the park's services (src/assets/3d/toilettes, borne-eau, refuge and plan-parc .glb.json, from
+// Measures the park's services (src/assets/3d/toilettes, borne-eau, refuge, plan-parc, poste-secours and banquet .glb.json, from
 // models/services/) and prints the values of src/config/services.js: each model's footprint and its named empties
 // (where the visitors wait, stand, sit, drink, read), in the model's own metres (x east, z toward its front, where
 // the path is, y up), and its clips. Uses readGltf (measure-train.mjs).
@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { loadModel, clipDurations, r2 } from './measure-train.mjs';
 
 const dir = process.argv[2] ?? fileURLToPath(new URL('../../src/assets/3d/', import.meta.url));
-const MODELS = { toilettes: 'Toilettes_du_Parc', 'borne-eau': 'Borne_Eau_Potable_Kelpie', refuge: 'Refuge_de_la_Gargouille', 'plan-parc': 'Plan_Entree_Parc' };
+const MODELS = { toilettes: 'Toilettes_du_Parc', 'borne-eau': 'Borne_Eau_Potable_Kelpie', refuge: 'Refuge_de_la_Gargouille', 'plan-parc': 'Plan_Entree_Parc',
+  'poste-secours': 'Poste_Premiers_Secours_Licorne', banquet: 'Le Banquet des Chapardeurs' };
 
 for (const [file, root] of Object.entries(MODELS)) {
   const f = join(dir, `${file}.glb.json`);

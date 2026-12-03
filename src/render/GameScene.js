@@ -31,6 +31,8 @@ import { checkMinigolf, minigolfLayout, autoMinigolfRot } from '../sim/minigolf.
 import { checkVeillee, veilleeLayout, autoVeilleeRot } from '../sim/veillee.js';
 import { checkToilets, toiletsLayout, autoToiletsRot } from '../sim/toilets.js';
 import { checkRefuge, refugeLayout, autoRefugeRot } from '../sim/refuge.js';
+import { checkFirstAid, firstAidLayout, autoFirstAidRot } from '../sim/firstaid.js';
+import { checkBanquet, banquetLayout, autoBanquetRot } from '../sim/banquet.js';
 import { showKraken, FEEDING_PHASES } from './feedingshow.js';
 import { checkZipline, ziplineGeometry, groundAltitude } from '../sim/zipline.js';
 import { stationLayout, checkTrace, isClosed, buildCurve, trackCutCorners } from '../sim/train-track.js';
@@ -665,7 +667,10 @@ export class GameScene extends Phaser.Scene {
         break;
       case 'toilets':
       case 'refuge':
-        // the toilets, the rain shelter (src/sim/toilets.js, refuge.js), anchored on the clicked tile
+      case 'firstAid':
+      case 'banquet':
+        // the toilets, the rain shelter, the first-aid post, the banquet (src/sim/toilets.js, refuge.js, firstaid.js,
+        // banquet.js), anchored on the clicked tile
         this.report(b.placeBuilding(this.tool.type, tile.tx, tile.ty, { rot: this.placeTurns(tile) }));
         break;
       case 'fountain':
@@ -807,7 +812,7 @@ export class GameScene extends Phaser.Scene {
   // ---- orientation of what is placed (src/sim/facing.js): R or the "Tourner" button turns it a quarter turn
 
   // Tools whose thing can be turned.
-  static ROTATABLE = new Set(['snack', 'souvenir', 'decoration', 'decor', 'shelter', 'lectern', 'atm', 'feedingPlatform', 'labyrinth', 'minigolf', 'veillee', 'trainStation', 'toilets', 'refuge', 'fountain', 'parkMap']);
+  static ROTATABLE = new Set(['snack', 'souvenir', 'decoration', 'decor', 'shelter', 'lectern', 'atm', 'feedingPlatform', 'labyrinth', 'minigolf', 'veillee', 'trainStation', 'toilets', 'refuge', 'fountain', 'parkMap', 'firstAid', 'banquet']);
 
   // The turn it will be placed with on this tile: the one chosen, else as it comes (a stand faces the path,
   // a shelter's mouth +y; a decoration has none: null, as it comes).
@@ -825,6 +830,8 @@ export class GameScene extends Phaser.Scene {
     // the toilets, the rain shelter: the same (src/sim/toilets.js, refuge.js)
     if (this.tool.type === 'toilets') return tile ? autoToiletsRot(this.world.builder, tile.tx, tile.ty) : 0;
     if (this.tool.type === 'refuge') return tile ? autoRefugeRot(this.world.builder, tile.tx, tile.ty) : 0;
+    if (this.tool.type === 'firstAid') return tile ? autoFirstAidRot(this.world.builder, tile.tx, tile.ty) : 0;
+    if (this.tool.type === 'banquet') return tile ? autoBanquetRot(this.world.builder, tile.tx, tile.ty) : 0;
     // the train's station: the first way it can go there (its entrance on a path), else as it comes
     if (this.tool.type === 'trainStation') {
       return (tile && [0, 1, 2, 3].find((q) => this.world.builder.checkStation(tile.tx, tile.ty, q).ok)) ?? 0;
@@ -854,7 +861,7 @@ export class GameScene extends Phaser.Scene {
     if (GameScene.ROTATABLE.has(this.tool.type) && this.world.grid.inBounds(tile.tx, tile.ty)) {
       const q = this.placeTurns(tile);
       const n = this.tool.type === 'shelter' ? BALANCE.shelterSize : 1;
-      const big = ['feedingPlatform', 'labyrinth', 'minigolf', 'veillee', 'trainStation', 'toilets', 'refuge'].includes(this.tool.type);
+      const big = ['feedingPlatform', 'labyrinth', 'minigolf', 'veillee', 'trainStation', 'toilets', 'refuge', 'firstAid', 'banquet'].includes(this.tool.type);
       if (q != null && !big) cells.arrow = { x: tile.tx + (n - 1) / 2, y: tile.ty + (n - 1) / 2, q, size: n };
       cells.preview = this.previewOf(tile, q, cells);
     }
@@ -1015,6 +1022,8 @@ export class GameScene extends Phaser.Scene {
     if (type === 'veillee') return { type, ...veilleeLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, ok };
     if (type === 'toilets') return { type, ...toiletsLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, ok };
     if (type === 'refuge') return { type, ...refugeLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, ok };
+    if (type === 'firstAid') return { type, ...firstAidLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, ok };
+    if (type === 'banquet') return { type, ...banquetLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, ok };
     if (type === 'trainStation') return { type, x0: tile.tx, y0: tile.ty, rot: q ?? 0, ok };
     // in an enclosure: a decoration (rocks, trees…) or a shelter, seen as it will be
     const enc = this.world.builder.enclosures.get(this.world.grid.getTile(tile.tx, tile.ty)?.occupant);
@@ -1147,11 +1156,13 @@ export class GameScene extends Phaser.Scene {
       this.veilleeHint = !r.ok;
       return cells;
     }
-    if (type === 'toilets' || type === 'refuge') {
+    const FOOTPRINTS = { toilets: [checkToilets, toiletsLayout], refuge: [checkRefuge, refugeLayout], firstAid: [checkFirstAid, firstAidLayout], banquet: [checkBanquet, banquetLayout] };
+    if (FOOTPRINTS[type]) {
       // their tiles, green where they can go, else red; the path their way in needs, green when there
       const rot = this.placeTurns(tile);
-      const r = (type === 'toilets' ? checkToilets : checkRefuge)(this.world.builder, tile.tx, tile.ty, rot);
-      const lay = (type === 'toilets' ? toiletsLayout : refugeLayout)(tile.tx, tile.ty, rot);
+      const [check, layout] = FOOTPRINTS[type];
+      const r = check(this.world.builder, tile.tx, tile.ty, rot);
+      const lay = layout(tile.tx, tile.ty, rot);
       const bad = new Set((r.bad ?? []).map((c) => `${c.tx},${c.ty}`));
       for (const c of [...lay.tiles, lay.foot]) if (grid.inBounds(c.tx, c.ty)) diamondAt(c.tx, c.ty, !bad.has(`${c.tx},${c.ty}`));
       if (!r.ok) this.ui.hint(tr(`error.${r.reason}`), true);

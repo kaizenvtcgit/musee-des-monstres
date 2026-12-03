@@ -44,3 +44,25 @@ describe('rng', () => {
     }
   });
 });
+
+describe('the first-aid post and the banquet (src/config/firstaid.js, banquet.js)', async () => {
+  const FA = await import('../../src/config/firstaid.js');
+  const BQ = await import('../../src/config/banquet.js');
+  const inside = (centre, dxs, dys, p) => {
+    const dx = (p.x - centre.x) / 2.5, dy = (p.z - centre.z) / 2.5;
+    return dx >= dxs[0] - 0.5 && dx <= dxs.at(-1) + 0.5 && dy >= dys[0] - 0.5 && dy <= dys.at(-1) + 0.5;
+  };
+  it('the post: its marks inside its 3 x 3 tiles, its foot in front', () => {
+    for (const p of Object.values(FA.FIRSTAID_POINTS)) expect(inside(FA.FIRSTAID_CENTRE, FA.FIRSTAID_DXS, FA.FIRSTAID_DYS, p)).toBe(true);
+    expect(FA.FIRSTAID_FOOT.dy).toBe(FA.FIRSTAID_DYS.at(-1) + 1);
+  });
+  it('the banquet: 36 seats, 12 under the shelter, all inside its 7 x 6 tiles', () => {
+    expect(BQ.BANQUET_SEATS).toHaveLength(36);
+    expect(BQ.BANQUET_SEATS.filter((s) => BQ.BANQUET_SHELTERED_TABLES.includes(s.table))).toHaveLength(12);
+    expect(BQ.BANQUET_SHELTER).toHaveLength(BALANCE.banquetShelter);
+    for (const p of [...BQ.BANQUET_SEATS, ...BQ.BANQUET_SHELTER, ...Object.values(BQ.BANQUET_POINTS)]) {
+      expect(inside(BQ.BANQUET_CENTRE, BQ.BANQUET_DXS, BQ.BANQUET_DYS, p)).toBe(true);
+    }
+    expect(BQ.BANQUET_FOOT.dy).toBe(BQ.BANQUET_DYS.at(-1) + 1);
+  });
+});

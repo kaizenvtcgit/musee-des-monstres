@@ -44,6 +44,9 @@ export const FOUNTAIN_POSTS = {
 };
 export const FOUNTAIN_CLIPS = { drink: 'Boire', bottle: 'Remplir_Eau_Fraiche', bottleWarm: 'Remplir_Eau_Temperee' };
 export const FOUNTAIN_SEC = { drink: 3, bottle: 5 };
+// On a path (src/sim/pathfurniture.js): how far (m) behind the middle of its tile its centre goes, so that its back
+// (0.65 m in front of FOUNTAIN_CENTRE) is 0.15 m from the tile's edge, its posts just in front, on that tile.
+export const FOUNTAIN_PATH_BACK = 1.25 - 0.15 + 0.65;
 
 // ---------------------------------------------------------------- the rain shelter: 3 x 2 tiles
 // x -3.08..3.08, z -1.79..2.17. Open at the front (Entree_Allée); six standing places (Attente_Abri_01..06) and two

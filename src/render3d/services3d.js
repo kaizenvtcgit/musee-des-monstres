@@ -7,6 +7,7 @@
 // No light of three.js is added (it would rebuild every material of the park): the glass glows, with a halo.
 import * as THREE from 'three';
 import { quarterAngle } from '../sim/facing.js';
+import { fountainOffset } from '../sim/fountain.js';
 import {
   TOILETS_CENTRE, TOILETS_CABINS, TOILETS_GLASS, FOUNTAIN_CENTRE, FOUNTAIN_CLIPS, REFUGE_CENTRE, REFUGE_GLASS,
   REFUGE_CLIPS, REFUGE_LANTERNS,
@@ -18,7 +19,7 @@ import { glowTexture } from './veillee3d.js';
 const AMBER = new THREE.Color(0xffb25a);
 
 // The model in a group: its CENTRE at the group's origin; the group on (ax, ay) (tiles), turned by rot.
-function place(scene, centre, ax, ay, rot, T, id) {
+export function place(scene, centre, ax, ay, rot, T, id) {
   const inner = scene.clone(true);
   inner.position.set(-centre.x, 0, -centre.z);
   inner.traverse((o) => {
@@ -35,7 +36,7 @@ function place(scene, centre, ax, ay, rot, T, id) {
 }
 
 // Its glass of that material (its own copy) glowing amber in the evening, with a halo at each of `lamps` (model m).
-function lanterns(inner, glassName, lamps = []) {
+export function lanterns(inner, glassName, lamps = []) {
   const glass = [];
   inner.traverse((o) => {
     if (!o.isMesh || o.material?.name !== glassName) return;
@@ -97,7 +98,9 @@ export function buildToilets(model, b, T) {
 
 // The drinking fountain `b` (1 tile, at its front edge).
 export function buildFountain(model, b, T, rot) {
-  const { g, inner } = place(model.scene, FOUNTAIN_CENTRE, b.x0, b.y0, rot, T, b.id);
+  // (on a path, src/sim/pathfurniture.js: at the edge of its tile, the path left free)
+  const o = fountainOffset(b);
+  const { g, inner } = place(model.scene, FOUNTAIN_CENTRE, b.x0 + o.dx, b.y0 + o.dy, rot, T, b.id);
   const mixer = new THREE.AnimationMixer(inner);
   const jets = { drink: inner.getObjectByName('Jet_Boire'), bottle: inner.getObjectByName('Jet_Gourde') };
   const act = (name) => {

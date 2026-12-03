@@ -15,7 +15,8 @@ import { platformEnclosure, showState, showIssue } from '../sim/feeding.js';
 import { inLabyrinth } from '../sim/labyrinth.js';
 import { onMinigolf } from '../sim/minigolf.js';
 import { atVeillee } from '../sim/veillee.js';
-import { untilEvening } from '../sim/daytime.js';
+import { untilEvening, dayClock, switchDayNight } from '../sim/daytime.js';
+import { startRain, stopRain, rainGoingOn } from '../sim/weather.js';
 import { eraseGame } from '../save/storage.js';
 import { geometryOf, rideProfile } from '../sim/zipline.js';
 import { SEATS_TOTAL } from '../sim/train-model.js';
@@ -23,6 +24,8 @@ import { stationLayout, buildCurve } from '../sim/train-track.js';
 import { cabinsOf } from '../sim/toilets.js';
 import { postsOf, fountainTile } from '../sim/fountain.js';
 import { placesOf } from '../sim/refuge.js';
+import { careOf } from '../sim/firstaid.js';
+import { seatsOf, shelterOf, fountainOf } from '../sim/banquet.js';
 import { parkMapKey, parkMapCells, parkMapHere } from '../sim/parkmap.js';
 import { drawParkMap } from '../render3d/parkmap3d.js';
 import { TOILETS_CABINS } from '../config/services.js';
@@ -44,8 +47,8 @@ const TOOLS = [
 // The Furniture menu: the garden decorations (one look each: src/render3d/park-scene.js GARDEN) and the cash
 // machine; the Snack menu: its two stands; the Activities menu: the kraken feeding platform, the labyrinth, the
 // mini-golf, the zipline and the three tools of the Petit Train (its station, its track, its observation points).
-// (and the park's services: the drinking fountain, the park map, the toilets, the rain shelter)
-const SERVICES = ['fountain', 'parkMap', 'toilets', 'refuge'];
+// (and the park's services: the drinking fountain, the park map, the toilets, the rain shelter, the first-aid post, the banquet)
+const SERVICES = ['fountain', 'parkMap', 'toilets', 'refuge', 'firstAid', 'banquet'];
 const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm', 'lectern', ...SERVICES];
 const TRAIN_TOOLS = ['trainStation', 'trainTrack', 'trainViewpoint'];
 const ACTIVITIES = ['feedingPlatform', 'labyrinth', 'minigolf', 'veillee', 'zipline', ...TRAIN_TOOLS];
@@ -96,7 +99,7 @@ class UI {
       <div id="pathmenu" class="card"></div>
       <div id="pathwidth" class="card" style="display:none"></div>
       <div id="help" class="card">${esc(t('hud.help'))}</div>
-      ${testMode ? `<div id="testbadge" class="card" title="${esc(t('test.help'))}">${esc(t('test.badge'))}</div>` : ''}`;
+      ${testMode ? `<div id="testbadge" class="card"><span title="${esc(t('test.help'))}">${esc(t('test.badge'))}</span><span id="testctl"></span></div>` : ''}`;
     this.el = (id) => this.root.querySelector(`#${id}`);
     this.el('hud').addEventListener('pointerdown', (e) => this.onHud(e));
     this.el('panel').addEventListener('pointerdown', (e) => this.onPanel(e));
@@ -107,6 +110,7 @@ class UI {
     this.el('rotate').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.rotateTool(); });
     this.el('pathmenu').addEventListener('pointerdown', (e) => this.onPathMenu(e));
     this.el('pathwidth').addEventListener('pointerdown', (e) => this.onPathWidth(e));
+    this.el('testbadge')?.addEventListener('pointerdown', (e) => this.onTestControls(e));
     for (const id of ['hud', 'panel', 'toolbar', 'habitats', 'decors', 'shop', 'objectives', 'pathmenu']) {
       this.el(id).addEventListener('wheel', (e) => e.stopPropagation());
     }
@@ -344,6 +348,24 @@ class UI {
         + (fountainTile(w.grid, b) ? '' : `<div class="row bad">${esc(t('fountain.noPath'))}</div>`)
         + `<div class="row muted">${esc(t('fountain.card'))}</div>`;
     }
+    if (sel.type === 'firstAid') {
+      // the one in care and why, how many wait, where the nurse is (src/sim/firstaid.js)
+      const c = careOf(ctx, b);
+      const p = c.patient && w.visitors.find((v) => v.id === c.patient);
+      return head + `<div class="row">${esc(p?.hurt ? t('firstAid.patient', { kind: t(`firstAid.kind.${p.hurt.kind}`) }) : t('firstAid.noPatient'))}</div>`
+        + `<div class="row">${esc(t('firstAid.queue', { n: c.queue.length }))}</div>`
+        + `<div class="row">${esc(t(['idle', 'back'].includes(c.phase) ? 'firstAid.nurse.desk' : 'firstAid.nurse.care'))}</div>`
+        + `<div class="row muted">${esc(t('firstAid.card'))}</div>`;
+    }
+    if (sel.type === 'banquet') {
+      // its places taken, its fountain, its shelter in the rain (src/sim/banquet.js)
+      const seats = seatsOf(ctx, b);
+      const raining = w.weather?.left > 0;
+      return head + `<div class="row">${esc(t('banquet.seats', { n: seats.filter(Boolean).length, total: seats.length }))}</div>`
+        + `<div class="row">${esc(t(fountainOf(ctx, b) ? 'banquet.fountainTaken' : 'banquet.fountainFree'))}</div>`
+        + (raining ? `<div class="row">${esc(t('banquet.shelter', { n: shelterOf(ctx, b).filter(Boolean).length, total: BALANCE.banquetShelter }))}</div>` : '')
+        + `<div class="row muted">${esc(t('banquet.card'))}</div>`;
+    }
     if (sel.type === 'refuge') {
       const n = placesOf(ctx, b).filter(Boolean).length;
       return head + `<div class="row">${esc(t('refuge.places', { n, total: b.places?.length ?? 12 }))}</div>`
@@ -368,6 +390,7 @@ class UI {
       atm: BALANCE.atmCost, lectern: BALANCE.lecternCost, feedingPlatform: BALANCE.feedingShowCost, labyrinth: BALANCE.labyrinthCost,
       minigolf: BALANCE.minigolfCost, veillee: BALANCE.veilleeCost,
       fountain: BALANCE.fountainCost, parkMap: BALANCE.parkMapCost, toilets: BALANCE.toiletsCost, refuge: BALANCE.refugeCost,
+      firstAid: BALANCE.firstAidCost, banquet: BALANCE.banquetCost,
       zipline: BALANCE.ziplineCost, trainStation: BALANCE.trainStationCost, trainViewpoint: BALANCE.trainViewpointCost,
     };
     const HELP = {
@@ -376,6 +399,7 @@ class UI {
       minigolf: () => t('minigolf.help', { n: BALANCE.minigolfTicketPrice }),
       veillee: () => t('veillee.help'),
       fountain: () => t('fountain.help'), parkMap: () => t('parkMap.help'), toilets: () => t('toilets.help'), refuge: () => t('refuge.help'),
+      firstAid: () => t('firstAid.help'), banquet: () => t('banquet.help'),
       zipline: () => t('zipline.help'),
       trainStation: () => t('train.stationHelp'), trainTrack: () => t('train.trackHelp'), trainViewpoint: () => t('train.viewpointHelp'),
     };
@@ -504,6 +528,26 @@ class UI {
   }
 
   // ---- hud ---------------------------------------------------------------
+
+  // The test mode's buttons: the evening or the morning at once, a shower until it is stopped (src/sim/daytime.js,
+  // weather.js).
+  onTestControls(e) {
+    e.stopPropagation();
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const w = this.world;
+    if (btn.dataset.daynight !== undefined) w.time = switchDayNight(w.time);
+    if (btn.dataset.rain !== undefined) (rainGoingOn(w.weather) ? stopRain : startRain)(w.weather);
+    this.refresh();
+  }
+
+  renderTestControls() {
+    const w = this.world;
+    const night = dayClock(w.time).dark >= 0.5;
+    const rain = rainGoingOn(w.weather);
+    return `<button data-daynight title="${esc(t('test.dayNightHelp'))}">${esc(t(night ? 'test.toDay' : 'test.toNight'))}</button>`
+      + `<button data-rain title="${esc(t('test.rainHelp'))}">${esc(t(rain ? 'test.rainOff' : 'test.rainOn'))}</button>`;
+  }
 
   onHud(e) {
     const btn = e.target.closest('button');
@@ -1083,6 +1127,7 @@ class UI {
     if (this.shopMissing && this.el('shop').classList.contains('open')) this.renderShop();
     this.setHtml('hud', this.renderHud());
     this.setHtml('objectives', this.renderObjectives());
+    if (this.testMode) this.setHtml('testctl', this.renderTestControls());
     const panel = this.renderPanel();
     this.el('panel').classList.toggle('open', !!panel);
     if (!panel) this.selection = null;

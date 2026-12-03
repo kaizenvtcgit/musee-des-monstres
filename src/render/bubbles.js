@@ -1,4 +1,4 @@
-// The mood bubbles over the heads (happy, bored, hungry, scared, thirsty, pressed) and the keeper's alert, drawn on a canvas
+// The mood bubbles over the heads (happy, bored, hungry, scared, thirsty, pressed, hurt) and the keeper's alert, drawn on a canvas
 // of any size, for the 3D view (src/render3d/park-scene.js).
 // A discreet dark disc with a small coloured sign (no cartoon outline), drawn on a 24 x 24 grid.
 const SIGNS = {
@@ -34,6 +34,15 @@ const SIGNS = {
     g.fillRect(8.5, 6, 7, 12);
     g.fillStyle = 'rgba(18, 22, 26, 0.9)';
     disc(g, 13.5, 12.5, 1);
+  },
+  // hurt (src/sim/injury.js): a first-aid cross
+  'bubble-hurt': (g) => {
+    g.fillStyle = '#f1faee';
+    g.fillRect(10, 6, 4, 12);
+    g.fillRect(6, 10, 12, 4);
+    g.fillStyle = '#e63946';
+    g.fillRect(11, 7, 2, 10);
+    g.fillRect(7, 11, 10, 2);
   },
   // a keeper running after an escaped monster
   'bubble-alert': (g) => {

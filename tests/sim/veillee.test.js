@@ -208,7 +208,7 @@ describe('the Veillée: a whole show', () => {
     const N = 30;
     const add = () => {
       const v = createVisitor({ tx: 8, ty: 13 });
-      Object.assign(v, { target: { kind: 'veillee', id, tile: { tx: 8, ty: 13 } }, path: [] });
+      Object.assign(v, { target: { kind: 'veillee', id, tile: { tx: 8, ty: 13 } }, path: [], boboAt: null, malaiseDone: true }); // (no injury during the show: src/sim/injury.js)
       visitors.push(v);
     };
     const before = new Map();
