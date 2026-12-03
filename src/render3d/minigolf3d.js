@@ -51,6 +51,9 @@ function template(scene) {
   return model;
 }
 
+// (also the Veillée des légendes' clearing: src/render3d/veillee3d.js)
+export const mergedModel = template;
+
 // The mini-golf `b` ({ x0, y0, x1, y1, rot }), in metres: one group.
 export function buildMinigolf(scene, b, T) {
   const inner = template(scene).clone(true);

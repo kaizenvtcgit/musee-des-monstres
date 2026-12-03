@@ -118,6 +118,8 @@ describe('visitors', () => {
     ctx.builder.placeBuilding('snack', 5, 9);
     const v = createVisitor(ctx.entrance);
     v.age = 151; // hungry
+    // (and not thirsty nor needing the toilets: src/sim/needs.js)
+    v.needs = { thirstAt: 1e9, toiletAt: 1e9, drank: false, relieved: false };
     const money = ctx.wallet.money;
     expect(run(v, ctx, 30, (x) => x.ate)).not.toBeNull();
     expect(ctx.wallet.money).toBe(money + 8);

@@ -13,6 +13,9 @@ import { createTrain, markTrain, atQuay, circuitTiles, isStraightTile, trainStat
 import { stationLayout, checkTrace, isClosed, settleBends } from './train-track.js';
 import { checkLabyrinth, autoLabyrinthRot, labyrinthOf } from './labyrinth.js';
 import { checkMinigolf, autoMinigolfRot, minigolfOf } from './minigolf.js';
+import { checkVeillee, autoVeilleeRot, veilleeOf, newShow } from './veillee.js';
+import { checkToilets, autoToiletsRot, newCabins } from './toilets.js';
+import { checkRefuge, autoRefugeRot, newPlaces } from './refuge.js';
 
 const BUILDING_DEFS = {
   decoration: { size: 1, price: BALANCE.decorationCost },
@@ -20,6 +23,8 @@ const BUILDING_DEFS = {
   souvenir: { size: 1, price: BALANCE.souvenirCost },
   atm: { size: 1, price: BALANCE.atmCost }, // a cash machine (visitors walking past spend more: visitors.js)
   lectern: { size: 1, price: BALANCE.lecternCost }, // presents the monster of the enclosure beside it (lectern.js)
+  fountain: { size: 1, price: BALANCE.fountainCost }, // the Kelpie's drinking fountain (fountain.js)
+  parkMap: { size: 1, price: BALANCE.parkMapCost }, // the park map, a grimoire on a lectern (parkmap.js)
   expeditionBase: { size: 3, price: 0 }, // a big military tent (older saved games: 2 x 2, see growBuilding)
   hatchery: { size: 2, price: 0 },
   // the kraken feeding platform, 4 x 2 on the edge of a basin (its tiles: platformLayout in feeding.js, no `size`)
@@ -28,12 +33,18 @@ const BUILDING_DEFS = {
   labyrinth: { price: BALANCE.labyrinthCost },
   // the mini-golf of the monsters, 9 x 7 (its tiles: minigolfLayout in minigolf.js)
   minigolf: { price: BALANCE.minigolfCost },
+  // the Veillée des légendes, 5 x 5 (its tiles: veilleeLayout in veillee.js)
+  veillee: { price: BALANCE.veilleeCost },
+  // the toilets, 3 x 3 (their tiles: toiletsLayout in toilets.js)
+  toilets: { price: BALANCE.toiletsCost },
+  // the gargoyle's rain shelter, 3 x 2 (its tiles: refugeLayout in refuge.js)
+  refuge: { price: BALANCE.refugeCost },
 };
 
 const fail = (reason) => ({ ok: false, reason });
 
 // The buildings that can be turned once placed (the stands, the shop, the garden decorations).
-export const ROTATABLE_BUILDINGS = new Set(['snack', 'souvenir', 'decoration', 'lectern', 'atm']);
+export const ROTATABLE_BUILDINGS = new Set(['snack', 'souvenir', 'decoration', 'lectern', 'atm', 'fountain', 'parkMap']);
 
 // Tiles per side of a shelter (shelters of older saved games, without a size, are 2 x 2).
 export const shelterSize = (s) => (s && s.size) || 2;
@@ -314,6 +325,45 @@ export class Builder {
     return { ok: true, id };
   }
 
+  // The Veillée des légendes anchored on (tx, ty) (src/sim/veillee.js); without `rot`, the first way that fits.
+  #placeVeillee(tx, ty, opts) {
+    const rot = opts.rot != null ? turns(opts.rot) : autoVeilleeRot(this, tx, ty);
+    const c = checkVeillee(this, tx, ty, rot);
+    if (!c.ok) return fail(c.reason);
+    const busy = this.#onCircuit(c.layout.tiles);
+    if (busy) return fail(busy);
+    const price = opts.free ? 0 : BUILDING_DEFS.veillee.price;
+    if (!this.wallet.spend(opts.free ? 0 : c.cost)) return fail('noMoney');
+    const id = `veillee${this.nextId++}`;
+    const { x0, y0, x1, y1 } = c.layout.rect;
+    this.buildings.set(id, { id, type: 'veillee', x0, y0, x1, y1, price, fixed: false, rot, show: newShow() });
+    this.#fillRect(x0, y0, x1, y1, id);
+    // a bit of path at its way in, where there was none
+    for (const f of c.stubs) this.grid.setGround(f.tx, f.ty, 'path');
+    this.refreshTrains();
+    return { ok: true, id };
+  }
+
+  // A service on several tiles anchored on (tx, ty) (src/sim/footprint.js: the toilets, the rain shelter), its way
+  // in on a path; without `rot`, the first way that fits. `extra()`: its own state.
+  #placeFootprint(type, check, autoRot, tx, ty, opts, extra) {
+    const rot = opts.rot != null ? turns(opts.rot) : autoRot(this, tx, ty);
+    const c = check(this, tx, ty, rot);
+    if (!c.ok) return fail(c.reason);
+    const busy = this.#onCircuit(c.layout.tiles);
+    if (busy) return fail(busy);
+    const price = opts.free ? 0 : BUILDING_DEFS[type].price;
+    if (!this.wallet.spend(opts.free ? 0 : c.cost)) return fail('noMoney');
+    const id = `${type}${this.nextId++}`;
+    const { x0, y0, x1, y1 } = c.layout.rect;
+    this.buildings.set(id, { id, type, x0, y0, x1, y1, price, fixed: false, rot, ...extra() });
+    this.#fillRect(x0, y0, x1, y1, id);
+    // a bit of path at its way in, where there was none
+    for (const f of c.stubs) this.grid.setGround(f.tx, f.ty, 'path');
+    this.refreshTrains();
+    return { ok: true, id };
+  }
+
   // Takes a feeding platform down (paid back like a building).
   #removePlatform(b) {
     this.buildings.delete(b.id);
@@ -364,7 +414,8 @@ export class Builder {
     for (const b of this.buildings.values()) {
       const feet = b.type === 'feedingPlatform' ? [layoutOf(b).foot]
         : b.type === 'labyrinth' ? [labyrinthOf(b).footIn, labyrinthOf(b).footOut]
-        : b.type === 'minigolf' ? [minigolfOf(b).footIn, minigolfOf(b).footOut] : [];
+        : b.type === 'minigolf' ? [minigolfOf(b).footIn, minigolfOf(b).footOut]
+        : b.type === 'veillee' ? [veilleeOf(b).foot] : [];
       if (feet.some((f) => f.tx === tx && f.ty === ty)) return true;
     }
     return false;
@@ -555,6 +606,9 @@ export class Builder {
     if (type === 'feedingPlatform') return this.#placePlatform(tx, ty, opts);
     if (type === 'labyrinth') return this.#placeLabyrinth(tx, ty, opts);
     if (type === 'minigolf') return this.#placeMinigolf(tx, ty, opts);
+    if (type === 'veillee') return this.#placeVeillee(tx, ty, opts);
+    if (type === 'refuge') return this.#placeFootprint('refuge', checkRefuge, autoRefugeRot, tx, ty, opts, () => ({ places: newPlaces() }));
+    if (type === 'toilets') return this.#placeFootprint('toilets', checkToilets, autoToiletsRot, tx, ty, opts, () => ({ cabins: newCabins() }));
     const def = BUILDING_DEFS[type];
     const x1 = tx + def.size - 1, y1 = ty + def.size - 1;
     if (!this.grid.inBounds(tx, ty) || !this.grid.inBounds(x1, y1)) return fail('outOfBounds');

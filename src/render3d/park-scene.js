@@ -37,6 +37,20 @@ import { buildLabyrinth, dressLabyrinth } from './labyrinth3d.js';
 import { buildMinigolf, cashierPlace, golfPoint, serviceClip, CASHIER_MODEL, CASHIER_HEIGHT } from './minigolf3d.js';
 import { cashierState } from '../sim/minigolf.js';
 import { GOLF_POINTS } from '../config/minigolf.js';
+import { buildVeillee, veilleePoint, tellerPlace, audienceYaw, TELLER_MODEL, SEAT_HIP, SEAT_BACK } from './veillee3d.js';
+import { veilleeView, atVeillee } from '../sim/veillee.js';
+import { SEATS, ROW_FOCUS, TELLER_HEIGHT, SPECTRE_HEIGHT } from '../config/veillee.js';
+import { seatedPose } from './train3d.js';
+import { dayClock } from '../sim/daytime.js';
+import { buildToilets, buildFountain, buildRefuge } from './services3d.js';
+import { buildParkMap } from './parkmap3d.js';
+import { createRain } from './rain3d.js';
+import { toiletsView, toiletsOf } from '../sim/toilets.js';
+import { refugePoint, REFUGE_PLACES } from '../sim/refuge.js';
+import { parkMapKey, parkMapCells, parkMapHere } from '../sim/parkmap.js';
+import { tileRot } from '../sim/footprint.js';
+import { rainAmount } from '../sim/weather.js';
+import { TOILETS_CABINS } from '../config/services.js';
 import { seaCave } from './seacave.js';
 import { layoutOf, platformHeightAt, showState } from '../sim/feeding.js';
 import { showKraken, keeperRoute, keeperTime } from '../render/feedingshow.js';
@@ -263,6 +277,7 @@ export class ParkScene {
     this.sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(48), THREE.MathUtils.degToRad(-130));
     u.sunPosition.value.copy(this.sunDir);
     this.s3.add(sky);
+    this.sky = sky; // (its sun goes down in the evening: daylight)
     // reflections (water, glass) from the same sky
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const skyScene = new THREE.Scene();
@@ -277,7 +292,8 @@ export class ParkScene {
   }
 
   buildLights() {
-    this.s3.add(new THREE.HemisphereLight(0xdcecff, 0x5a6a48, 0.9));
+    this.hemi = new THREE.HemisphereLight(0xdcecff, 0x5a6a48, 0.9);
+    this.s3.add(this.hemi);
     // the glow of a dragon's breath of fire (see syncMonsters): always there (a light added later would rebuild
     // every material), dark until it breathes
     this.breathLight = new THREE.PointLight(0xff7a2a, 0, 9, 1.6);
@@ -676,6 +692,8 @@ export class ParkScene {
     }
     // at the mini-golf (src/sim/minigolf.js): up and down its hill, as its round says
     if (p.state === 'golf') return p.golf?.h ?? 0;
+    // at the Veillée des légendes (src/sim/veillee.js): along its path and between its benches
+    if (p.state === 'veillee') return p.veil?.h ?? 0;
     // queuing for the Petit Train: up its station's platform, or on its entry ramp
     if (p.state === 'queuing' && p.target?.kind === 'train') {
       const tr = this.world.builder.trains?.get(p.target.id);
@@ -709,7 +727,10 @@ export class ParkScene {
     for (const l of this.lecterns ?? []) l.sign.texture.dispose();
     const lecterns = (this.lecterns = []); // { b, sign }
     const feedings = (this.feedings = []); // { b, fp (once its model is loaded) }
-    for (const b of this.world.builder.buildings.values()) this.addBuilding(group, b, { garden, lecterns, feedings });
+    const veillees = (this.veillees3d = []); // { b, g (once its model is loaded) }
+    const services = (this.services3d = []); // { b, g (once its model is loaded) }: toilets, fountains, shelters, maps
+    this.mapKey = null; // (the park maps: drawn again once built)
+    for (const b of this.world.builder.buildings.values()) this.addBuilding(group, b, { garden, lecterns, feedings, veillees, services });
     // the Dragon's ziplines (src/render3d/zipline3d.js): tower, platform, cable, and a trolley riding it (syncZiplines)
     const ziplines = (this.ziplines3d = []);
     for (const z of this.world.builder.ziplines.values()) {
@@ -811,6 +832,30 @@ export class ParkScene {
       this.model('minigolf').then((m) => {
         if (!this.live(group)) return; // rebuilt meanwhile
         group.add(buildMinigolf(m.scene, b, T));
+      }).catch((err) => console.error(err));
+    } else if (b.type === 'veillee') {
+      // the Veillée des légendes on its 5 x 5 tiles (src/render3d/veillee3d.js); its lanterns lit by syncVeillees,
+      // its storyteller and its spectre too
+      const v = { b, g: null };
+      acc.veillees?.push(v);
+      this.model('veillee').then((m) => {
+        if (!this.live(group)) return; // rebuilt meanwhile
+        v.g = buildVeillee(m.scene, b, T);
+        group.add(v.g);
+      }).catch((err) => console.error(err));
+    } else if (['toilets', 'fountain', 'refuge', 'parkMap'].includes(b.type)) {
+      // the park's services (src/render3d/services3d.js, parkmap3d.js): their doors, water, rain and page moved
+      // by syncServices
+      const s = { b, g: null };
+      acc.services?.push(s);
+      const name = { toilets: 'toilettes', fountain: 'borne-eau', refuge: 'refuge', parkMap: 'plan-parc' }[b.type];
+      const rot = tileRot(this.world.grid, b);
+      this.model(name).then((m) => {
+        if (!this.live(group)) return; // rebuilt meanwhile
+        s.g = b.type === 'toilets' ? buildToilets(m, b, T) : b.type === 'fountain' ? buildFountain(m, b, T, rot)
+          : b.type === 'refuge' ? buildRefuge(m, b, T) : buildParkMap(m, b, T, rot);
+        if (b.type === 'parkMap') this.mapKey = null;
+        group.add(s.g);
       }).catch((err) => console.error(err));
     } else if (b.type === 'souvenir') {
       // the same: the edge of its roof about 2.4 m up, its dragon on top about 3.8 m
@@ -1341,7 +1386,8 @@ export class ParkScene {
       e.bubble.material.map = this.bubbleTexture(key);
       e.bubble.material.needsUpdate = true;
     }
-    e.bubble.visible = e.obj.visible;
+    // (a bubble with no picture: none rather than a blank square)
+    e.bubble.visible = e.obj.visible && !!e.bubble.material.map;
     const p = e.obj.position;
     e.bubble.position.set(p.x, p.y + (e.height ?? 1.7) + 0.3, p.z);
   }
@@ -1507,6 +1553,15 @@ export class ParkScene {
       this.ziplineKit().then((kit) => this.portraits.set(id, this.snapshot(makeTower(kit, 0), 96, 96))).catch((err) => console.error(err));
       return null;
     }
+    const service = { toilets: 'toilettes', fountain: 'borne-eau', refuge: 'refuge', parkMap: 'plan-parc' }[key];
+    if (service) {
+      this.model(service).then((m) => this.portraits.set(id, this.snapshot(m.scene.clone(true), 96, 96, new THREE.Vector3(0.3, 0.8, 1)))).catch((err) => console.error(err));
+      return null;
+    }
+    if (key === 'veillee') {
+      this.model('veillee').then((m) => this.portraits.set(id, this.snapshot(m.scene.clone(true), 96, 96, new THREE.Vector3(0.3, 1, 1)))).catch((err) => console.error(err));
+      return null;
+    }
     if (key === 'minigolf') {
       this.model('minigolf').then((m) => this.portraits.set(id, this.snapshot(m.scene.clone(true), 96, 96, new THREE.Vector3(0.3, 1, 1)))).catch((err) => console.error(err));
       return null;
@@ -1583,8 +1638,12 @@ export class ParkScene {
     for (const v of this.world.visitors) {
       // (the riding ones are drawn by the train, seated: syncTrains)
       if (v.state === 'gone' || v.state === 'riding' || !v.pos || !near(v.pos.x, v.pos.y)) continue;
+      // (the ones seated at the Veillée des légendes are drawn by syncVeillees)
+      if (v.state === 'veillee' && v.veil?.phase === 'seated') continue;
+      // (in a cabin of the toilets, behind its closed door: not seen; seated in a rain shelter: syncVeillees)
+      if (v.loo?.hidden || (v.state === 'sheltering' && v.shelter?.seated)) continue;
       const k = [...v.id].reduce((s, c) => s * 31 + c.charCodeAt(0), 7) >>> 0;
-      items.push({ id: v.id, kind: 'visitor', x: v.pos.x, y: v.pos.y, y3: this.heightOf(v), model: this.modelOf({ kind: 'visitor', id: v.id }), walk: v.state === 'fleeing' ? 'Run' : 'Walk', idle: 'Idle', h: 1.62 + (k % 7) * 0.04, face: this.showFacing(v), ...this.follow(v.id) });
+      items.push({ id: v.id, kind: 'visitor', x: v.pos.x, y: v.pos.y, y3: this.heightOf(v), model: this.modelOf({ kind: 'visitor', id: v.id }), walk: v.state === 'fleeing' || v.target?.kind === 'refuge' ? 'Run' : 'Walk', idle: 'Idle', h: 1.62 + (k % 7) * 0.04, face: this.showFacing(v), ...this.follow(v.id) });
     }
     for (const kp of this.world.keepers) {
       if (!kp.pos || !near(kp.pos.x, kp.pos.y)) continue;
@@ -1659,6 +1718,26 @@ export class ParkScene {
 
   // Which way a visitor at its spot of a feeding show looks (radians, as turnTo): at the basket (null otherwise).
   showFacing(v) {
+    // at a service (src/sim/fountain.js, toilets.js, refuge.js, parkmap.js): toward the fountain, its cabin's door,
+    // out of the shelter, the map it reads
+    const toward = (x, y) => Math.atan2(x - v.pos.x, y - v.pos.y);
+    if (v.state === 'fountain' && v.fount?.phase === 'at') {
+      const b = this.world.builder.buildings.get(v.fount.id);
+      return b ? toward(b.x0, b.y0) : null;
+    }
+    if (v.state === 'toilets' && v.loo?.phase === 'queue') {
+      const b = this.world.builder.buildings.get(v.loo.id);
+      const d = b && toiletsOf(b).point(TOILETS_CABINS[v.loo.cabin].threshold.x, TOILETS_CABINS[v.loo.cabin].threshold.z);
+      return d ? toward(d.x, d.y) : null;
+    }
+    if (v.state === 'sheltering' && v.shelter?.phase === 'wait') {
+      const b = this.world.builder.buildings.get(v.shelter.id);
+      return b ? quarterAngle(b.rot ?? 0) : null;
+    }
+    if (v.state === 'watching' && v.reading) {
+      const b = this.world.builder.buildings.get(v.reading);
+      return b ? toward(b.x0, b.y0) : null;
+    }
     // at the mini-golf: on a tee toward its cup, giving its club back toward the cashier, served facing the window
     if (v.state === 'golf' && v.golf) {
       if (v.golf.face != null) return v.golf.face;
@@ -1812,6 +1891,210 @@ export class ParkScene {
       if (e.obj) this.s3.remove(e.obj);
       this.golfCashiers.delete(id);
     }
+  }
+
+  // The park's light at its time of day (src/sim/daytime.js): by day as it was; in the evening the sun of the sky
+  // goes down below the horizon, the sun and the sky's light dim and turn to a cold moonlight, the fog darkens. (The
+  // sun's direction, for the shadows, stays.)
+  daylight() {
+    // (a shower darkens the day too: src/sim/weather.js)
+    const dark = Math.max(dayClock(this.world.time).dark, 0.45 * rainAmount(this.world.weather));
+    if (this.lastDark !== undefined && Math.abs(dark - this.lastDark) < 0.002) return;
+    this.lastDark = dark;
+    const mix = (a, b) => a + (b - a) * dark;
+    this.dayColors ??= {
+      sun: new THREE.Color(0xfff0dc), moon: new THREE.Color(0x9db4ff), dusk: new THREE.Color(0xffa060),
+      sky: new THREE.Color(0xdcecff), night: new THREE.Color(0x3a4a78), ground: new THREE.Color(0x5a6a48), groundNight: new THREE.Color(0x1c2420),
+      fog: new THREE.Color(0xcfe0ea), fogNight: new THREE.Color(0x141c30),
+    };
+    const c = this.dayColors;
+    this.sun.intensity = mix(2.6, 0.45);
+    // (warm as it goes down, then moonlight)
+    this.sun.color.copy(c.sun).lerp(c.dusk, Math.sin(Math.PI * Math.min(1, dark * 1.6)) * 0.6).lerp(c.moon, Math.max(0, dark * 1.6 - 0.6));
+    this.hemi.intensity = mix(0.9, 0.4);
+    this.hemi.color.copy(c.sky).lerp(c.night, dark);
+    this.hemi.groundColor.copy(c.ground).lerp(c.groundNight, dark);
+    this.s3.environmentIntensity = mix(0.6, 0.12);
+    this.s3.fog.color.copy(c.fog).lerp(c.fogNight, dark);
+    if (this.sky) {
+      const d = this.sunDir;
+      const el = THREE.MathUtils.degToRad(mix(48, -6));
+      this.sky.material.uniforms.sunPosition.value.setFromSphericalCoords(1, Math.PI / 2 - el, Math.atan2(d.x, d.z));
+    }
+  }
+
+  // Each Veillée des légendes (src/render3d/veillee3d.js, src/sim/veillee.js): its lanterns lit in the evening; its
+  // storyteller on the stage in the evening, her clip at the point the show is at (IdleBook while the visitors come
+  // and go; then the story, turned to point at the arch while the spectre shows itself); the spectre, see-through,
+  // under the arch and over the stage; and the visitors seated on its benches (an Idle pose seated, as in the Petit
+  // Train). Not clickable.
+  syncVeillees(dt) {
+    this.veilleeCast ??= new Map(); // clearing id -> { teller, spectre } (each { obj, mixer, actions, current } once loaded)
+    this.veilleeSeated ??= new Map(); // visitor id -> { e (once loaded), hipsY }
+    const px = this.focus.x, pz = this.focus.z, r = this.viewPeople;
+    const time = this.world.time;
+    const seen = new Set();
+    const seated = new Map(); // visitor id -> { v, b }
+    for (const vg of this.veillees3d ?? []) {
+      const b = vg.b;
+      const view = veilleeView(b, time);
+      vg.g?.userData.setLit(view.lit);
+      const at = tellerPlace(b, T, view.turn);
+      if (Math.hypot(at.x - px, at.z - pz) > r) continue;
+      for (const v of atVeillee(this.world.visitors, b)) if (v.veil?.phase === 'seated') seated.set(v.id, { v, b });
+      seen.add(b.id);
+      let e = this.veilleeCast.get(b.id);
+      if (!e) {
+        e = { teller: null, spectre: null };
+        this.veilleeCast.set(b.id, e);
+        this.spawn(TELLER_MODEL, TELLER_HEIGHT).then((body) => {
+          if (this.veilleeCast.get(b.id) !== e) return;
+          e.teller = body;
+          this.s3.add(body.obj);
+        }).catch((err) => console.error(err));
+        this.spawn('spectre', SPECTRE_HEIGHT).then((body) => {
+          if (this.veilleeCast.get(b.id) !== e) return;
+          // see-through: its own materials
+          body.mats = [];
+          body.obj.traverse((o) => {
+            if (!o.isMesh) return;
+            o.material = o.material.clone();
+            Object.assign(o.material, { transparent: true, depthWrite: false });
+            o.castShadow = false;
+            body.mats.push(o.material);
+          });
+          body.obj.visible = false;
+          e.spectre = body;
+          this.s3.add(body.obj);
+        }).catch((err) => console.error(err));
+        continue;
+      }
+      const tl = e.teller;
+      if (tl) {
+        tl.obj.visible = view.teller;
+        tl.obj.position.set(at.x, at.y, at.z);
+        tl.obj.rotation.y = at.rot;
+        const act = tl.actions[view.clip];
+        if (act) {
+          if (tl.current !== view.clip) {
+            for (const a of Object.values(tl.actions)) a.stop();
+            act.reset().play();
+            tl.current = view.clip;
+          }
+          const dur = act.getClip().duration;
+          act.time = view.loop ? view.clipT % dur : Math.min(view.clipT, dur - 1e-3);
+          tl.mixer.update(0);
+        }
+      }
+      const sp = e.spectre;
+      if (sp) {
+        sp.obj.visible = !!view.spectre;
+        if (view.spectre) {
+          const p = veilleePoint(b, view.spectre, T);
+          sp.obj.position.set(p.x, p.y - SPECTRE_HEIGHT / 2, p.z);
+          sp.obj.rotation.y = audienceYaw(b);
+          for (const m of sp.mats) m.opacity = 0.85 * view.spectre.alpha;
+          this.play(sp, 'Haunt', 0);
+          sp.mixer.update(dt);
+        }
+      }
+    }
+    for (const [id, e] of this.veilleeCast) {
+      if (seen.has(id)) continue;
+      if (e.teller) this.s3.remove(e.teller.obj);
+      if (e.spectre) this.s3.remove(e.spectre.obj);
+      this.veilleeCast.delete(id);
+    }
+    // the seated visitors: a body each, seated once, on its seat, looking at the stage
+    // and those seated in a rain shelter (src/sim/refuge.js), looking out
+    for (const v of this.world.visitors) {
+      if (v.state !== 'sheltering' || !v.shelter?.seated || Math.hypot(v.pos.x * T - px, v.pos.y * T - pz) > r) continue;
+      const b = this.world.builder.buildings.get(v.shelter.id);
+      if (b) seated.set(v.id, { v, b, refuge: true });
+    }
+    for (const [id, { v, b, refuge }] of seated) {
+      let p = this.veilleeSeated.get(id);
+      if (!p) {
+        p = { e: null, hipsY: 0.5 };
+        this.veilleeSeated.set(id, p);
+        this.spawn(this.modelOf({ kind: 'visitor', id }), this.visitorHeight(id)).then((e) => {
+          if (this.veilleeSeated.get(id) !== p) return;
+          if (e.actions.Idle) {
+            e.actions.Idle.reset().play();
+            e.mixer.update(0);
+            e.actions.Idle.paused = true;
+          }
+          seatedPose(e.obj);
+          let hips = null;
+          e.obj.traverse((o) => { if (!hips && o.isBone && /Hips/.test(o.name)) hips = o; });
+          e.obj.updateMatrixWorld(true);
+          p.hipsY = hips ? hips.getWorldPosition(new THREE.Vector3()).y : 0.5;
+          p.e = e;
+          this.s3.add(e.obj);
+        }).catch(() => { p.failed = true; });
+        continue;
+      }
+      if (!p.e) continue;
+      if (refuge) {
+        const s = REFUGE_PLACES[v.shelter.place];
+        const q = refugePoint(b, s);
+        const yaw = quarterAngle(b.rot ?? 0); // (its front)
+        p.e.obj.position.set(q.x * T - Math.sin(yaw) * SEAT_BACK, q.h + SEAT_HIP - p.hipsY, q.y * T - Math.cos(yaw) * SEAT_BACK);
+        p.e.obj.rotation.y = yaw;
+        continue;
+      }
+      const s = SEATS[v.veil.seat];
+      // a little back from the seat's middle, away from the rows' focus
+      const dx = s.x - ROW_FOCUS.x, dz = s.z - ROW_FOCUS.z, d = Math.hypot(dx, dz);
+      const at = veilleePoint(b, { x: s.x + (dx / d) * SEAT_BACK, y: s.y, z: s.z + (dz / d) * SEAT_BACK }, T);
+      p.e.obj.position.set(at.x, at.y + SEAT_HIP - p.hipsY, at.z);
+      p.e.obj.rotation.y = v.veil.face ?? audienceYaw(b);
+    }
+    for (const [id, p] of this.veilleeSeated) {
+      if (seated.has(id)) continue;
+      if (p.e) this.s3.remove(p.e.obj);
+      this.veilleeSeated.delete(id);
+    }
+  }
+
+  // The park's services (src/render3d/services3d.js, parkmap3d.js): the toilets' doors as their cabins say, the
+  // fountain's water at the post in use, the shelters' gargoyles spouting while it rains, their lanterns lit in the
+  // evening; the park maps drawn again when the park changes; and the rain itself (src/render3d/rain3d.js).
+  syncServices(dt) {
+    const w = this.world;
+    const lit = dayClock(w.time).dark;
+    const raining = w.weather?.left > 0;
+    let drinking = null;
+    const key = parkMapKey(w);
+    // (an undo puts back another grid, whose count of changes may happen to be the same)
+    const redraw = key !== this.mapKey || w.grid !== this.mapGrid;
+    let cells = null;
+    for (const s of this.services3d ?? []) {
+      const g = s.g, b = s.b;
+      if (!g) continue;
+      g.userData.update?.(dt);
+      if (b.type === 'toilets') {
+        g.userData.setDoors(toiletsView(b).doors);
+        g.userData.setLit(lit);
+      } else if (b.type === 'refuge') {
+        g.userData.setRain(raining);
+        g.userData.setLit(lit);
+      } else if (b.type === 'fountain') {
+        drinking ??= w.visitors.filter((v) => v.state === 'fountain' && v.fount?.phase === 'at');
+        const at = drinking.filter((v) => v.fount.id === b.id);
+        const bottle = at.find((v) => v.fount.post === 'bottle');
+        g.userData.setFlow({ drink: at.some((v) => v.fount.post === 'drink'), bottle: bottle ? (bottle.fount.warm ? 'warm' : true) : false });
+      } else if (b.type === 'parkMap' && redraw) {
+        cells ??= parkMapCells(w);
+        g.userData.redraw(cells, parkMapHere(w.grid, b));
+      }
+    }
+    if (redraw && (this.services3d ?? []).every((s) => s.b.type !== 'parkMap' || s.g)) {
+      this.mapKey = key;
+      this.mapGrid = w.grid;
+    }
+    this.rain ??= createRain(this.s3);
+    this.rain.update(dt, rainAmount(w.weather), this.focus);
   }
 
   // What a vendor does now (see syncVendors). A clip, once started, plays to its end.
@@ -2055,6 +2338,9 @@ export class ParkScene {
     this.syncTrains(dt);
     this.syncVendors(dt);
     this.syncGolfCashiers(dt);
+    this.syncVeillees(dt);
+    this.syncServices(dt);
+    this.daylight();
     this.syncFeeding(dt);
     for (const zg of this.ziplines3d ?? []) zg.update(this.world.time);
     this.updateLecterns();

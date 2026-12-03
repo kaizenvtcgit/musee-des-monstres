@@ -12,6 +12,10 @@ import { computeReputation } from './reputation.js';
 import { checkObjectives, speciesOwned } from './objectives.js';
 import { sendCar, updateParking, placeParking, demolishParking } from './parking.js';
 import { layoutOf, updateFeedingShows, leaveShow } from './feeding.js';
+import { updateVeillees } from './veillee.js';
+import { updateToilets } from './toilets.js';
+import { newWeather, updateWeather } from './weather.js';
+import { updateRefuges } from './refuge.js';
 import { updateTrains, releaseTrain } from './train.js';
 import { SEATS_TOTAL } from './train-model.js';
 
@@ -49,6 +53,7 @@ export class World {
     this.reputation = 0;
     this.completedObjectives = new Set();
     this.events = [];
+    this.weather = newWeather(seed + 1); // its showers (src/sim/weather.js)
     this.builder.onEnclosureEmptied = (monsterId) => this.#onEnclosureEmptied(monsterId);
     this.builder.onEnclosuresMerged = (fromId, toId) => {
       for (const m of this.monsters.values()) if (m.enclosureId === fromId) m.enclosureId = toId;
@@ -111,6 +116,8 @@ export class World {
     };
     Object.defineProperty(this.ctx, 'parking', { get: () => this.parking });
     Object.defineProperty(this.ctx, 'trains', { get: () => this.builder.trains });
+    Object.defineProperty(this.ctx, 'time', { get: () => this.time }); // (the park's day: src/sim/daytime.js)
+    Object.defineProperty(this.ctx, 'raining', { get: () => this.weather.left > 0 }); // (src/sim/weather.js)
   }
 
   // The car park (src/sim/parking.js): placed at column x0, in front of the entrance; pulled down.
@@ -300,6 +307,13 @@ export class World {
     updateFeedingShows(this.ctx, dt, this.events);
     // the Petit Train (src/sim/train-run.js): before the visitors, who wait at its level crossings
     updateTrains(this.ctx, dt, this.events);
+    // the evening shows of the Veillée des légendes (src/sim/veillee.js): before the visitors, who come and sit
+    updateVeillees(this.ctx, dt, this.events);
+    // the toilets' cabins (src/sim/toilets.js): the ones whose visitor is gone freed
+    updateToilets(this.ctx, dt);
+    // the weather (src/sim/weather.js): a shower, the visitors near a rain shelter run to it (src/sim/refuge.js)
+    updateWeather(this.weather, dt, this.events);
+    updateRefuges(this.ctx, dt, this.weather);
     for (const v of this.visitors) updateVisitor(v, this.ctx, dt);
     for (let i = this.visitors.length - 1; i >= 0; i--) {
       const v = this.visitors[i];

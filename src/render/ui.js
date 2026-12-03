@@ -14,10 +14,18 @@ import { lecternEnclosure, lecternSpecies } from '../sim/lectern.js';
 import { platformEnclosure, showState, showIssue } from '../sim/feeding.js';
 import { inLabyrinth } from '../sim/labyrinth.js';
 import { onMinigolf } from '../sim/minigolf.js';
+import { atVeillee } from '../sim/veillee.js';
+import { untilEvening } from '../sim/daytime.js';
 import { eraseGame } from '../save/storage.js';
 import { geometryOf, rideProfile } from '../sim/zipline.js';
 import { SEATS_TOTAL } from '../sim/train-model.js';
 import { stationLayout, buildCurve } from '../sim/train-track.js';
+import { cabinsOf } from '../sim/toilets.js';
+import { postsOf, fountainTile } from '../sim/fountain.js';
+import { placesOf } from '../sim/refuge.js';
+import { parkMapKey, parkMapCells, parkMapHere } from '../sim/parkmap.js';
+import { drawParkMap } from '../render3d/parkmap3d.js';
+import { TOILETS_CABINS } from '../config/services.js';
 
 const TOOLS = [
   { type: 'select', label: 'tool.select', icon: 'visitor-0' },
@@ -36,9 +44,11 @@ const TOOLS = [
 // The Furniture menu: the garden decorations (one look each: src/render3d/park-scene.js GARDEN) and the cash
 // machine; the Snack menu: its two stands; the Activities menu: the kraken feeding platform, the labyrinth, the
 // mini-golf, the zipline and the three tools of the Petit Train (its station, its track, its observation points).
-const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm', 'lectern'];
+// (and the park's services: the drinking fountain, the park map, the toilets, the rain shelter)
+const SERVICES = ['fountain', 'parkMap', 'toilets', 'refuge'];
+const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm', 'lectern', ...SERVICES];
 const TRAIN_TOOLS = ['trainStation', 'trainTrack', 'trainViewpoint'];
-const ACTIVITIES = ['feedingPlatform', 'labyrinth', 'minigolf', 'zipline', ...TRAIN_TOOLS];
+const ACTIVITIES = ['feedingPlatform', 'labyrinth', 'minigolf', 'veillee', 'zipline', ...TRAIN_TOOLS];
 const TRAIN_TICKET_MAX = 30; // (src/sim/world.js setTrainTicket)
 const SNACKS = ['waffles', 'grill'];
 
@@ -163,9 +173,9 @@ class UI {
     let active = tool.type === 'enclosure' || tool.type === 'pickHabitat' ? 'enclosure' : tool.type;
     if (['pickPath', 'bridge'].includes(tool.type)) active = 'path';
     if (DECOR_TOOLS.includes(tool.type)) active = 'decoration';
-    if (['pickFurniture', 'decoration', 'atm', 'lectern'].includes(tool.type)) active = 'furniture';
+    if (['pickFurniture', 'decoration', 'atm', 'lectern', ...SERVICES].includes(tool.type)) active = 'furniture';
     if (tool.type === 'pickSnack') active = 'snack';
-    if (['pickActivity', 'feedingPlatform', 'labyrinth', 'minigolf', 'zipline', ...TRAIN_TOOLS].includes(tool.type)) active = 'activity';
+    if (['pickActivity', 'feedingPlatform', 'labyrinth', 'minigolf', 'veillee', 'zipline', ...TRAIN_TOOLS].includes(tool.type)) active = 'activity';
     // the Furniture, Snack and Activities menus (they close once something is chosen, like the decorations)
     const shop = tool.type === 'pickFurniture' || tool.type === 'pickSnack' || tool.type === 'pickActivity';
     this.el('shop').classList.toggle('open', shop);
@@ -190,6 +200,8 @@ class UI {
     if (tool.type === 'zipline') hint = t('zipline.hintStart');
     if (tool.type === 'labyrinth') hint = t('labyrinth.hint');
     if (tool.type === 'minigolf') hint = t('minigolf.hint');
+    if (tool.type === 'veillee') hint = t('veillee.hint');
+    if (SERVICES.includes(tool.type)) hint = t(`${tool.type}.hint`);
     if (tool.type === 'trainStation') hint = t('train.stationHint');
     if (tool.type === 'trainTrack') hint = t('train.trackHint');
     if (tool.type === 'trainViewpoint') hint = t('train.viewpointHint');
@@ -314,19 +326,56 @@ class UI {
   }
 
   // The Furniture, Snack or Activities menu: what can be placed, with a picture of its 3D model (a drawing until ready).
+  serviceCard(sel) {
+    const w = this.world, b = w.builder.buildings.get(sel.id);
+    const head = `<h3><img class="portrait" src="${this.view3d?.thingPortrait(sel.type) ?? this.img('decoration')}">${esc(t(`furniture.${sel.type}`))}</h3>`;
+    if (!b) return head;
+    const ctx = w.ctx;
+    if (sel.type === 'toilets') {
+      // its three cabins: free or taken, and how many wait in front of each (src/sim/toilets.js)
+      const cabins = cabinsOf(ctx, b);
+      return head + cabins.map((c, i) => `<div class="row">${esc(t('toilets.cabin', { name: t(`toilets.kind.${TOILETS_CABINS[i].kind}`), state: t(c.who ? 'toilets.taken' : 'toilets.free'), n: c.queue.length }))}</div>`).join('')
+        + `<div class="row muted">${esc(t('toilets.card'))}</div>`;
+    }
+    if (sel.type === 'fountain') {
+      const p = postsOf(ctx, b);
+      const n = [p.drink, p.bottle].filter(Boolean).length;
+      return head + `<div class="row">${esc(t('fountain.posts', { n }))}</div>`
+        + (fountainTile(w.grid, b) ? '' : `<div class="row bad">${esc(t('fountain.noPath'))}</div>`)
+        + `<div class="row muted">${esc(t('fountain.card'))}</div>`;
+    }
+    if (sel.type === 'refuge') {
+      const n = placesOf(ctx, b).filter(Boolean).length;
+      return head + `<div class="row">${esc(t('refuge.places', { n, total: b.places?.length ?? 12 }))}</div>`
+        + `<div class="row">${esc(w.weather?.left > 0 ? t('refuge.raining') : t('refuge.dry', { n: Math.ceil((w.weather?.next ?? 0) / 60) }))}</div>`;
+    }
+    // the park map: its page, large (src/render3d/parkmap3d.js), drawn again when the park changes
+    const key = `${b.id}|${parkMapKey(w)}`;
+    if (this.mapCard?.key !== key) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 320;
+      drawParkMap(c.getContext('2d'), parkMapCells(w), parkMapHere(w.grid, b), 320);
+      this.mapCard = { key, url: c.toDataURL() };
+    }
+    return head + `<img class="parkmap" src="${this.mapCard.url}" style="width:100%;border-radius:6px"><div class="row muted">${esc(t('parkMap.card'))}</div>`;
+  }
+
   renderShop() {
     const snack = this.tool.type === 'pickSnack', activity = this.tool.type === 'pickActivity';
     const keys = snack ? SNACKS : activity ? ACTIVITIES : FURNITURE;
     this.shopMissing = false;
     const PRICES = {
       atm: BALANCE.atmCost, lectern: BALANCE.lecternCost, feedingPlatform: BALANCE.feedingShowCost, labyrinth: BALANCE.labyrinthCost,
-      minigolf: BALANCE.minigolfCost,
+      minigolf: BALANCE.minigolfCost, veillee: BALANCE.veilleeCost,
+      fountain: BALANCE.fountainCost, parkMap: BALANCE.parkMapCost, toilets: BALANCE.toiletsCost, refuge: BALANCE.refugeCost,
       zipline: BALANCE.ziplineCost, trainStation: BALANCE.trainStationCost, trainViewpoint: BALANCE.trainViewpointCost,
     };
     const HELP = {
       atm: () => t('atm.effect', { n: Math.round((BALANCE.atmSpendBonus - 1) * 100) }),
       lectern: () => t('lectern.help'), feedingPlatform: () => t('feeding.help'), labyrinth: () => t('labyrinth.help'),
       minigolf: () => t('minigolf.help', { n: BALANCE.minigolfTicketPrice }),
+      veillee: () => t('veillee.help'),
+      fountain: () => t('fountain.help'), parkMap: () => t('parkMap.help'), toilets: () => t('toilets.help'), refuge: () => t('refuge.help'),
       zipline: () => t('zipline.help'),
       trainStation: () => t('train.stationHelp'), trainTrack: () => t('train.trackHelp'), trainViewpoint: () => t('train.viewpointHelp'),
     };
@@ -354,7 +403,7 @@ class UI {
     const k = btn.dataset.thing;
     // a snack: one of the stands of src/config/stands.js (its vendor, its fire), picked by its look
     if (SNACKS.includes(k)) this.setTool({ type: 'snack', look: k, variant: standOf({ look: k }).id });
-    else if (['atm', 'lectern', 'feedingPlatform', 'labyrinth', 'minigolf', 'zipline', ...TRAIN_TOOLS].includes(k)) this.setTool({ type: k });
+    else if (['atm', 'lectern', ...SERVICES, 'feedingPlatform', 'labyrinth', 'minigolf', 'veillee', 'zipline', ...TRAIN_TOOLS].includes(k)) this.setTool({ type: k });
     else this.setTool({ type: 'decoration', look: k });
   }
 
@@ -488,6 +537,7 @@ class UI {
     return `
       <span class="stat" style="${moneyColor}">${esc(t('hud.money', { n: w.wallet.unlimited ? '∞' : fmt(w.wallet.money) }))}</span>
       <span class="stat">${esc(t('hud.visitors', { n: w.visitors.length }))}</span>
+      ${w.weather?.left > 0 ? `<span class="stat" title="${esc(t('hud.rainHelp'))}">${esc(t('hud.rain'))}</span>` : ''}
       <span><span class="label">${esc(t('hud.reputation'))}</span><span class="stars">${starText}</span></span>
       <span class="group">${speedBtn(0, '❚❚')}${speedBtn(1, 'x1')}${speedBtn(2, 'x2')}${speedBtn(3, 'x3')}</span>
       <span class="group"><button data-ticket="-5">−</button><span class="stat">${esc(t('hud.ticket', { n: w.ticketPrice }))}</span><button data-ticket="5">+</button></span>
@@ -681,6 +731,18 @@ class UI {
         <div class="row">${esc(t('minigolf.done', { n: b?.playersDone ?? 0 }))}</div>
         <div class="row">${esc(t('minigolf.takings', { n: b?.takings ?? 0, price: BALANCE.minigolfTicketPrice }))}</div>
         <div class="row muted">${esc(t('minigolf.cashier'))}</div>`;
+    }
+    if (sel.kind === 'building' && SERVICES.includes(sel.type)) return close + this.serviceCard(sel);
+    if (sel.kind === 'building' && sel.type === 'veillee') {
+      // the Veillée des légendes (src/sim/veillee.js): what it does now, its seats taken, its shows so far
+      const b = w.builder.buildings.get(sel.id);
+      const phase = b?.show?.phase ?? 'closed';
+      const seated = b ? atVeillee(w.visitors, b).filter((v) => v.veil?.phase === 'seated').length : 0;
+      const wait = phase === 'closed' ? ` (${t('veillee.nextEvening', { n: Math.ceil(untilEvening(w.time)) })})` : '';
+      return `${close}<h3><img class="portrait" src="${this.view3d?.thingPortrait('veillee') ?? this.img('activity')}">${esc(t('building.veillee'))}</h3>
+        <div class="row">${esc(t(`veillee.phase.${phase}`) + wait)}</div>
+        <div class="row">${esc(t('veillee.seated', { n: seated, total: b?.show?.seats.length ?? 24 }))}</div>
+        <div class="row">${esc(t('veillee.shows', { n: b?.show?.shows ?? 0, last: b?.show?.lastAudience ?? 0 }))}</div>`;
     }
     if (sel.kind === 'building' && sel.type === 'snack') {
       const b = w.builder.buildings.get(sel.id);

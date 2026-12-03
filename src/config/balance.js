@@ -78,6 +78,41 @@ export const BALANCE = {
   minigolfQueueMax: 6, // visitors waiting at its window, at most (more: they go elsewhere)
   minigolfPuttSec: 2.5, // on each tee, lining up the shot
   minigolfCupSec: 1.2, // at each cup, picking the ball up
+  // the park's day (src/sim/daytime.js): its evening, when the lanterns are lit and the evening shows held
+  dayLengthSec: 600,
+  // the Veillée des légendes (src/sim/veillee.js): an evening show, free, on 24 seats
+  veilleeCost: 6000,
+  veilleeAppeal: 10, // how much a visitor wants to come (beside an enclosure's appeal), while it gathers
+  veilleeSatisfaction: 0.35, // + satisfaction for those seated at the end of the story
+  veilleeGatherSec: 40, // the visitors come and sit this long
+  veilleeLateSec: 20, // then those still on their way are waited for this long at most
+  veilleePauseSec: 12, // between two shows of one evening
+  veilleeMinEveningSec: 60, // a show begins only when the evening lasts this long yet
+  // the visitors' needs (src/sim/needs.js): thirsty once, the toilets once, at a time of their visit drawn between
+  thirstFrom: 70,
+  thirstTo: 140,
+  toiletFrom: 150,
+  toiletTo: 230,
+  toiletAfterDrinkFrom: 50, // (or that long after drinking, if sooner)
+  toiletAfterDrinkTo: 80,
+  needDrainPerSec: 0.004, // - satisfaction per s for each need unmet
+  drinkPrice: 4, // a drink bought at a snack stand
+  // the services (src/sim/fountain.js, toilets.js, refuge.js, parkmap.js)
+  fountainCost: 300,
+  toiletsCost: 1500,
+  toiletQueueMax: 3, // waiting in front of each cabin, at most
+  toiletStallSec: [6, 10],
+  toiletWashSec: 2,
+  refugeCost: 1200,
+  refugeRadius: 8, // tiles: the visitors that near a rain shelter run to it when it rains
+  parkMapCost: 200,
+  parkMapReadChance: 0.2, // of a visitor walking past it, once a visit
+  parkMapReadSec: 3,
+  parkMapSatisfaction: 0.03,
+  // the weather (src/sim/weather.js): a shower now and then
+  rainEverySec: [240, 480],
+  rainSec: [40, 70],
+  rainDrainPerSec: 0.003, // - satisfaction per s in the rain, out of a shelter
   decorationRadius: 3,
   // decorations inside an enclosure (src/config/decor.js), each one up to decorMaxCount:
   decorHappiness: 5, // + happiness points for its monsters

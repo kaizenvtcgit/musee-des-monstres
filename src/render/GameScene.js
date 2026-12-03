@@ -28,6 +28,9 @@ import { canPlaceParking, parkingTiles, parkingRow, isOnParking, PARKING_W } fro
 import { checkPlatform, platformLayout, autoPlatformRot, layoutOf } from '../sim/feeding.js';
 import { checkLabyrinth, labyrinthLayout, autoLabyrinthRot } from '../sim/labyrinth.js';
 import { checkMinigolf, minigolfLayout, autoMinigolfRot } from '../sim/minigolf.js';
+import { checkVeillee, veilleeLayout, autoVeilleeRot } from '../sim/veillee.js';
+import { checkToilets, toiletsLayout, autoToiletsRot } from '../sim/toilets.js';
+import { checkRefuge, refugeLayout, autoRefugeRot } from '../sim/refuge.js';
 import { showKraken, FEEDING_PHASES } from './feedingshow.js';
 import { checkZipline, ziplineGeometry, groundAltitude } from '../sim/zipline.js';
 import { stationLayout, checkTrace, isClosed, buildCurve, trackCutCorners } from '../sim/train-track.js';
@@ -656,6 +659,17 @@ export class GameScene extends Phaser.Scene {
         // the mini-golf of the monsters (src/sim/minigolf.js), anchored on the clicked tile
         this.report(b.placeBuilding('minigolf', tile.tx, tile.ty, { rot: this.placeTurns(tile) }));
         break;
+      case 'veillee':
+        // the Veillée des légendes (src/sim/veillee.js), anchored on the clicked tile
+        this.report(b.placeBuilding('veillee', tile.tx, tile.ty, { rot: this.placeTurns(tile) }));
+        break;
+      case 'toilets':
+      case 'refuge':
+        // the toilets, the rain shelter (src/sim/toilets.js, refuge.js), anchored on the clicked tile
+        this.report(b.placeBuilding(this.tool.type, tile.tx, tile.ty, { rot: this.placeTurns(tile) }));
+        break;
+      case 'fountain':
+      case 'parkMap':
       case 'decoration':
       case 'snack':
       case 'souvenir':
@@ -793,7 +807,7 @@ export class GameScene extends Phaser.Scene {
   // ---- orientation of what is placed (src/sim/facing.js): R or the "Tourner" button turns it a quarter turn
 
   // Tools whose thing can be turned.
-  static ROTATABLE = new Set(['snack', 'souvenir', 'decoration', 'decor', 'shelter', 'lectern', 'atm', 'feedingPlatform', 'labyrinth', 'minigolf', 'trainStation']);
+  static ROTATABLE = new Set(['snack', 'souvenir', 'decoration', 'decor', 'shelter', 'lectern', 'atm', 'feedingPlatform', 'labyrinth', 'minigolf', 'veillee', 'trainStation', 'toilets', 'refuge', 'fountain', 'parkMap']);
 
   // The turn it will be placed with on this tile: the one chosen, else as it comes (a stand faces the path,
   // a shelter's mouth +y; a decoration has none: null, as it comes).
@@ -806,13 +820,18 @@ export class GameScene extends Phaser.Scene {
     if (this.tool.type === 'labyrinth') return tile ? autoLabyrinthRot(this.world.builder, tile.tx, tile.ty) : 0;
     // the mini-golf: the same, its window and its exit on a path (src/sim/minigolf.js)
     if (this.tool.type === 'minigolf') return tile ? autoMinigolfRot(this.world.builder, tile.tx, tile.ty) : 0;
+    // the Veillée des légendes: the same, its path's way in on a path (src/sim/veillee.js)
+    if (this.tool.type === 'veillee') return tile ? autoVeilleeRot(this.world.builder, tile.tx, tile.ty) : 0;
+    // the toilets, the rain shelter: the same (src/sim/toilets.js, refuge.js)
+    if (this.tool.type === 'toilets') return tile ? autoToiletsRot(this.world.builder, tile.tx, tile.ty) : 0;
+    if (this.tool.type === 'refuge') return tile ? autoRefugeRot(this.world.builder, tile.tx, tile.ty) : 0;
     // the train's station: the first way it can go there (its entrance on a path), else as it comes
     if (this.tool.type === 'trainStation') {
       return (tile && [0, 1, 2, 3].find((q) => this.world.builder.checkStation(tile.tx, tile.ty, q).ok)) ?? 0;
     }
     // the cash machine or a lectern on a path: its back to the edge it stands at (src/sim/pathfurniture.js)
     if (tile && PATH_FURNITURE.has(this.tool.type) && this.world.grid.isPath(tile.tx, tile.ty)) return pathFacing(this.world.builder, this.tool.type, tile.tx, tile.ty);
-    if (['snack', 'souvenir', 'lectern'].includes(this.tool.type)) return tile ? faceToPath(this.world.grid, tile.tx, tile.ty, tile.tx, tile.ty) : 0;
+    if (['snack', 'souvenir', 'lectern', 'fountain', 'parkMap'].includes(this.tool.type)) return tile ? faceToPath(this.world.grid, tile.tx, tile.ty, tile.tx, tile.ty) : 0;
     if (this.tool.type === 'shelter') return 0;
     return null;
   }
@@ -835,7 +854,7 @@ export class GameScene extends Phaser.Scene {
     if (GameScene.ROTATABLE.has(this.tool.type) && this.world.grid.inBounds(tile.tx, tile.ty)) {
       const q = this.placeTurns(tile);
       const n = this.tool.type === 'shelter' ? BALANCE.shelterSize : 1;
-      const big = ['feedingPlatform', 'labyrinth', 'minigolf', 'trainStation'].includes(this.tool.type);
+      const big = ['feedingPlatform', 'labyrinth', 'minigolf', 'veillee', 'trainStation', 'toilets', 'refuge'].includes(this.tool.type);
       if (q != null && !big) cells.arrow = { x: tile.tx + (n - 1) / 2, y: tile.ty + (n - 1) / 2, q, size: n };
       cells.preview = this.previewOf(tile, q, cells);
     }
@@ -982,7 +1001,7 @@ export class GameScene extends Phaser.Scene {
     const { type, look, variant } = this.tool;
     const ok = cells.length > 0 && cells.every((c) => c.ok);
     const one = { x0: tile.tx, y0: tile.ty, x1: tile.tx, y1: tile.ty };
-    if (['snack', 'souvenir', 'atm', 'lectern'].includes(type)) {
+    if (['snack', 'souvenir', 'atm', 'lectern', 'fountain', 'parkMap'].includes(type)) {
       const onPath = PATH_FURNITURE.has(type) && this.world.grid.isPath(tile.tx, tile.ty);
       return { type, ...one, rot: q ?? 0, look, variant, onPath, ok };
     }
@@ -993,6 +1012,9 @@ export class GameScene extends Phaser.Scene {
     }
     if (type === 'labyrinth') return { type, ...labyrinthLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, ok };
     if (type === 'minigolf') return { type, ...minigolfLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, ok };
+    if (type === 'veillee') return { type, ...veilleeLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, ok };
+    if (type === 'toilets') return { type, ...toiletsLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, ok };
+    if (type === 'refuge') return { type, ...refugeLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, ok };
     if (type === 'trainStation') return { type, x0: tile.tx, y0: tile.ty, rot: q ?? 0, ok };
     // in an enclosure: a decoration (rocks, trees…) or a shelter, seen as it will be
     const enc = this.world.builder.enclosures.get(this.world.grid.getTile(tile.tx, tile.ty)?.occupant);
@@ -1111,6 +1133,30 @@ export class GameScene extends Phaser.Scene {
       if (!r.ok) this.ui.hint(tr(`error.${r.reason}`), true);
       else if (this.minigolfHint) this.ui.hint(`${tr('minigolf.hint')} · ${tr('tool.dragToTurn')}`);
       this.minigolfHint = !r.ok;
+      return cells;
+    }
+    if (type === 'veillee') {
+      // its 5 x 5 tiles, green where it can go, else red; the path its way in needs, green when there
+      const rot = this.placeTurns(tile);
+      const r = checkVeillee(this.world.builder, tile.tx, tile.ty, rot);
+      const lay = veilleeLayout(tile.tx, tile.ty, rot);
+      const bad = new Set((r.bad ?? []).map((c) => `${c.tx},${c.ty}`));
+      for (const c of [...lay.tiles, lay.foot]) if (grid.inBounds(c.tx, c.ty)) diamondAt(c.tx, c.ty, !bad.has(`${c.tx},${c.ty}`));
+      if (!r.ok) this.ui.hint(tr(`error.${r.reason}`), true);
+      else if (this.veilleeHint) this.ui.hint(`${tr('veillee.hint')} · ${tr('tool.dragToTurn')}`);
+      this.veilleeHint = !r.ok;
+      return cells;
+    }
+    if (type === 'toilets' || type === 'refuge') {
+      // their tiles, green where they can go, else red; the path their way in needs, green when there
+      const rot = this.placeTurns(tile);
+      const r = (type === 'toilets' ? checkToilets : checkRefuge)(this.world.builder, tile.tx, tile.ty, rot);
+      const lay = (type === 'toilets' ? toiletsLayout : refugeLayout)(tile.tx, tile.ty, rot);
+      const bad = new Set((r.bad ?? []).map((c) => `${c.tx},${c.ty}`));
+      for (const c of [...lay.tiles, lay.foot]) if (grid.inBounds(c.tx, c.ty)) diamondAt(c.tx, c.ty, !bad.has(`${c.tx},${c.ty}`));
+      if (!r.ok) this.ui.hint(tr(`error.${r.reason}`), true);
+      else if (this.serviceHint) this.ui.hint(`${tr(`${type}.hint`)} · ${tr('tool.dragToTurn')}`);
+      this.serviceHint = !r.ok;
       return cells;
     }
     if (type === 'trainStation') return this.stationGhost(tile, cells);

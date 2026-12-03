@@ -1,4 +1,4 @@
-// The mood bubbles over the heads (happy, bored, hungry, scared) and the keeper's alert, drawn on a canvas
+// The mood bubbles over the heads (happy, bored, hungry, scared, thirsty, pressed) and the keeper's alert, drawn on a canvas
 // of any size, for the 3D view (src/render3d/park-scene.js).
 // A discreet dark disc with a small coloured sign (no cartoon outline), drawn on a 24 x 24 grid.
 const SIGNS = {
@@ -23,6 +23,18 @@ const SIGNS = {
     g.fillRect(10.5, 5, 3, 9);
     disc(g, 12, 17, 1.8);
   },
+  // thirsty (src/sim/needs.js): a drop of water
+  'bubble-thirsty': (g) => {
+    g.fillStyle = '#4cc9f0';
+    g.beginPath(); g.moveTo(12, 5); g.bezierCurveTo(13, 8, 16.5, 11, 16.5, 14); g.arc(12, 14, 4.5, 0, Math.PI); g.bezierCurveTo(7.5, 11, 11, 8, 12, 5); g.fill();
+  },
+  // looking for the toilets: a little door
+  'bubble-pressed': (g) => {
+    g.fillStyle = '#b388eb';
+    g.fillRect(8.5, 6, 7, 12);
+    g.fillStyle = 'rgba(18, 22, 26, 0.9)';
+    disc(g, 13.5, 12.5, 1);
+  },
   // a keeper running after an escaped monster
   'bubble-alert': (g) => {
     g.fillStyle = '#f4c430';
@@ -36,6 +48,9 @@ function disc(g, x, y, r) {
   g.arc(x, y, r, 0, Math.PI * 2);
   g.fill();
 }
+
+// Whether there is a bubble `key`.
+export const hasBubble = (key) => key in SIGNS;
 
 // A canvas `size` px wide with the bubble `key` drawn on it (null if unknown).
 export function drawBubble(key, size = 24) {

@@ -36,9 +36,10 @@ export class UndoStack {
     if (!step) return false;
     const w = this.world;
     const money = w.wallet.money + step.spent, earned = w.wallet.totalEarned;
-    const { speed, ticketPrice } = w, done = new Set(w.completedObjectives);
+    // (the weather goes on: an undo does not bring back the sky of then, src/sim/weather.js)
+    const { speed, ticketPrice, weather } = w, done = new Set(w.completedObjectives);
     restoreWorld(w, step.data);
-    Object.assign(w, { speed, ticketPrice });
+    Object.assign(w, { speed, ticketPrice, weather });
     for (const id of done) w.completedObjectives.add(id);
     w.wallet.money = money;
     w.wallet.totalEarned = earned;

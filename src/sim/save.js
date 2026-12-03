@@ -8,6 +8,7 @@ import { reserveEggIds } from './expeditions.js';
 import { markPlatform, showCalled, leaveShow } from './feeding.js';
 import { markZipline } from './zipline.js';
 import { markTrain } from './train.js';
+import { newWeather } from './weather.js';
 
 // Bump when the format changes in a way old saves cannot be read (and add a migration if possible).
 export const SAVE_VERSION = 1;
@@ -47,6 +48,7 @@ export function serializeWorld(w) {
     expedition: clone(w.expeditionBase.active),
     hatchery: { eggs: clone(w.hatchery.eggs), storedIds: w.hatchery.stored.map((m) => m.id) },
     parking: clone(w.parking),
+    weather: clone(w.weather),
   };
 }
 
@@ -115,6 +117,8 @@ function loadInto(w, data) {
     escapeTimes: data.escapeTimes,
     completedObjectives: new Set(data.completedObjectives),
   });
+  // (a game saved before the weather: its first shower to come)
+  w.weather = data.weather ?? newWeather(1);
   w.wallet.money = data.wallet.money;
   w.wallet.totalEarned = data.wallet.totalEarned;
 

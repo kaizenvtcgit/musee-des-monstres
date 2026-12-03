@@ -34,6 +34,8 @@ Puis ouvre l'adresse affichée (http://localhost:5180).
 | `node scripts/3d/cars-to-glb.cjs` | Refait les voitures du parking (`src/assets/3d/cars.glb.json`) à partir de `models/cars/*.fbx` (détails en tête du script) |
 | `node scripts/3d/measure-train.mjs` | Mesure les trois modèles du petit train (`src/assets/3d/train*.glb.json`, allégés depuis `models/train/` avec `gltf-transform optimize` sans aplatir ni fusionner les nœuds) et affiche les valeurs de `src/sim/train-model.js` |
 | `node scripts/3d/measure-minigolf.mjs` | Mesure le mini-golf des monstres et sa guichetière (`src/assets/3d/minigolf*.glb.json`, depuis `models/minigolf/`) et affiche les repères de `src/config/minigolf.js` (départs, trous, guichet, retour des clubs) |
+| `node scripts/3d/measure-veillee.mjs` | Mesure la Veillée des légendes et sa conteuse (`src/assets/3d/veillee*.glb.json`, depuis `models/veillee/`) et affiche les repères de `src/config/veillee.js` (sentier, accès des rangées, 24 places, conteuse, spectre, lanternes) et la durée des clips |
+| `node scripts/3d/measure-services.mjs` | Mesure les services du parc (toilettes, borne d'eau du Kelpie, refuge de la gargouille, plan de l'entrée : `src/assets/3d/{toilettes,borne-eau,refuge,plan-parc}.glb.json`, depuis `models/services/`) et affiche leurs repères pour `src/config/services.js` et la durée de leurs clips |
 
 ## Comment jouer
 
