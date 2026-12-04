@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { quarterAngle } from '../sim/facing.js';
 import { PARK_MAP_CENTRE, PARK_MAP_MATERIAL } from '../config/services.js';
-import { MAP_CELL, ENCLOSURE_CELL, MAP_FAMILIES } from '../sim/parkmap.js';
+import { MAP_CELL, ENCLOSURE_CELL, MAP_FAMILIES, parkMapOffset } from '../sim/parkmap.js';
 
 export const MAP_SIZE = 512;
 const COLORS = {
@@ -114,7 +114,9 @@ export function buildParkMap(model, b, T, rot) {
   });
   const g = new THREE.Group();
   g.add(inner);
-  g.position.set(b.x0 * T, 0, b.y0 * T);
+  // (on a path, src/sim/pathfurniture.js: at the edge of its tile, the path left free)
+  const o = parkMapOffset(b);
+  g.position.set((b.x0 + o.dx) * T, 0, (b.y0 + o.dy) * T);
   g.rotation.y = quarterAngle(rot ?? 0);
   g.userData.buildingId = b.id;
   g.userData.canvas = canvas;

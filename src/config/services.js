@@ -74,3 +74,6 @@ export const PARK_MAP_CENTRE = { x: 0, z: -0.75 };
 export const PARK_MAP_READ = { x: 0, z: 0.99 }; // Lecture_Plan
 export const PARK_MAP_MATERIAL = 'Plan_Dynamique';
 export const PARK_MAP_SURFACE = 'Surface_Plan';
+// On a path (src/sim/pathfurniture.js): how far (m) behind the middle of its tile its centre goes, so that its back
+// (0.1 m in front of PARK_MAP_CENTRE) is 0.15 m from the tile's edge; one reads it standing on that tile.
+export const PARK_MAP_PATH_BACK = 1.25 - 0.15 + 0.1;

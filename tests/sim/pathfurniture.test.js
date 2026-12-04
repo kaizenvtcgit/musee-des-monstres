@@ -8,6 +8,7 @@ import { createVisitor, updateVisitor, takeCash } from '../../src/sim/visitors.j
 import { findPath } from '../../src/sim/pathfinding.js';
 import { lecternEnclosure, readsLectern } from '../../src/sim/lectern.js';
 import { pathFurnitureAt, pathSpotOk } from '../../src/sim/pathfurniture.js';
+import { parkMapTile, parkMapHere } from '../../src/sim/parkmap.js';
 import { serializeWorld, deserializeWorld } from '../../src/sim/save.js';
 import { createInitialWorld } from '../../src/sim/world.js';
 import { BALANCE } from '../../src/config/balance.js';
@@ -111,5 +112,53 @@ describe('cash machine on a path', () => {
       takeCash(v, ctx);
       expect(!!v.cash, `x ${tx}`).toBe(ok);
     }
+  });
+});
+
+describe('garden furniture on a path', () => {
+  it('a bench, a bin, a street lamp, a potted plant, a shrub, a flower box go on a path tile, which stays a path', () => {
+    const { builder, grid } = setup();
+    const looks = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox'];
+    looks.forEach((look, i) => {
+      const r = builder.placeBuilding('decoration', 8 + i, 10, { look });
+      expect(r.ok, look).toBe(true);
+      expect(builder.buildings.get(r.id)).toMatchObject({ type: 'decoration', look, onPath: true });
+      expect([0, 2]).toContain(builder.buildings.get(r.id).rot); // its back to the grass
+      expect(grid.getTile(8 + i, 10).occupant).toBe(null);
+    });
+    expect(findPath(grid, { tx: 0, ty: 10 }, { tx: 15, ty: 10 })).toBeTruthy();
+  });
+
+  it('not the mossy rocks (a whole tile), nor two on one tile', () => {
+    const { builder } = setup();
+    expect(pathSpotOk(builder, 'decoration', 12, 10, 'mossRocks')).toBe(false);
+    expect(builder.placeBuilding('decoration', 12, 10, { look: 'mossRocks' }).ok).toBe(false);
+    builder.placeBuilding('decoration', 12, 10, { look: 'parkBench' });
+    expect(builder.placeBuilding('decoration', 12, 10, { look: 'trashCan' })).toEqual({ ok: false, reason: 'occupied' });
+  });
+
+  it('is kept by a saved game, with its look', () => {
+    const w = createInitialWorld(1);
+    w.wallet.money = 1e5;
+    for (let x = 30; x <= 34; x++) w.builder.placePath(x, 30);
+    const r = w.builder.placeBuilding('decoration', 32, 30, { look: 'streetLamp' });
+    expect(r.ok).toBe(true);
+    const back = deserializeWorld(serializeWorld(w));
+    expect(back.builder.buildings.get(r.id)).toMatchObject({ type: 'decoration', look: 'streetLamp', onPath: true });
+  });
+});
+
+describe('park map on a path', () => {
+  it('goes on a path tile, read from that tile', () => {
+    const { builder, grid } = setup();
+    const r = builder.placeBuilding('parkMap', 12, 10);
+    expect(r.ok).toBe(true);
+    const b = builder.buildings.get(r.id);
+    expect(b.onPath).toBe(true);
+    expect(grid.getTile(12, 10).occupant).toBe(null);
+    expect(parkMapTile(grid, b)).toEqual({ tx: 12, ty: 10 });
+    const here = parkMapHere(grid, b); // where one reads it: on its tile
+    expect(Math.round(here.x)).toBe(12);
+    expect(Math.round(here.y)).toBe(10);
   });
 });

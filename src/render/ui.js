@@ -4,6 +4,7 @@ import { BALANCE } from '../config/balance.js';
 import { SPECIES, LOCATIONS, HABITAT_FAMILIES, offeredHabitatsOfFamily } from '../config/species.js';
 import { ENCLOSURE_DECOR, decorForHabitat, SHELTERS } from '../config/decor.js';
 import { standOf } from '../config/stands.js';
+import { PATH_GARDEN } from '../sim/pathfurniture.js';
 import { OBJECTIVES } from '../sim/objectives.js';
 import { realKey } from './sprites.js';
 import { PLACES } from '../sim/parking.js';
@@ -48,12 +49,14 @@ const TOOLS = [
 
 // The Furniture menu: the garden decorations (one look each: src/render3d/park-scene.js GARDEN) and the cash
 // machine; the Snack menu: its two stands; the Activities menu: the kraken feeding platform, the labyrinth, the
-// mini-golf, the zipline and the three tools of the Petit Train (its station, its track, its observation points).
-// (and the park's services: the drinking fountain, the park map, the toilets, the rain shelter, the first-aid post, the banquet)
+// mini-golf, the Veillée, the Banquet des Chapardeurs, the zipline and the three tools of the Petit Train (its
+// station, its track, its observation points).
+// (the park's services: the drinking fountain, the park map, the toilets, the rain shelter, the first-aid post in the
+// Furniture menu; the banquet, a service too (its card), in the Activities menu)
 const SERVICES = ['fountain', 'parkMap', 'toilets', 'refuge', 'firstAid', 'banquet'];
-const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm', 'lectern', ...SERVICES];
+const FURNITURE = ['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox', 'mossRocks', 'atm', 'lectern', ...SERVICES.filter((k) => k !== 'banquet')];
 const TRAIN_TOOLS = ['trainStation', 'trainTrack', 'trainViewpoint'];
-const ACTIVITIES = ['feedingPlatform', 'labyrinth', 'minigolf', 'veillee', 'zipline', ...TRAIN_TOOLS];
+const ACTIVITIES = ['feedingPlatform', 'labyrinth', 'minigolf', 'veillee', 'banquet', 'zipline', ...TRAIN_TOOLS];
 const TRAIN_TICKET_MAX = 30; // (src/sim/world.js setTrainTicket)
 const SNACKS = ['waffles', 'grill'];
 
@@ -182,7 +185,7 @@ class UI {
     if (DECOR_TOOLS.includes(tool.type)) active = 'decoration';
     if (['pickFurniture', 'decoration', 'atm', 'lectern', ...SERVICES].includes(tool.type)) active = 'furniture';
     if (tool.type === 'pickSnack') active = 'snack';
-    if (['pickActivity', 'feedingPlatform', 'labyrinth', 'minigolf', 'veillee', 'zipline', ...TRAIN_TOOLS].includes(tool.type)) active = 'activity';
+    if (['pickActivity', ...ACTIVITIES].includes(tool.type)) active = 'activity';
     // the Furniture, Snack and Activities menus (they close once something is chosen, like the decorations)
     const shop = tool.type === 'pickFurniture' || tool.type === 'pickSnack' || tool.type === 'pickActivity';
     this.el('shop').classList.toggle('open', shop);
@@ -200,7 +203,7 @@ class UI {
     if (tool.type === 'shelter') hint = t('shelter.hint', { name: t(`shelter.${SHELTERS[tool.family]}`), habitat: this.habitatNames(tool.family).toLowerCase() });
     if (tool.type === 'parking') hint = t('parking.hint');
     if (tool.type === 'assignKeeper') hint = t('staff.pickEnclosure');
-    if (tool.type === 'decoration' && tool.look) hint = t('furniture.hint', { name: t(`furniture.${tool.look}`) });
+    if (tool.type === 'decoration' && tool.look) hint = t(PATH_GARDEN.has(tool.look) ? 'furniture.pathHint' : 'furniture.hint', { name: t(`furniture.${tool.look}`) });
     if (tool.type === 'atm') hint = t('atm.hint');
     if (tool.type === 'lectern') hint = t('lectern.hint');
     if (tool.type === 'feedingPlatform') hint = t('feeding.hint');
@@ -411,11 +414,11 @@ class UI {
     const item = (k) => {
       const pic = DRAWN[k] ? this.img(DRAWN[k]) : this.view3d?.thingPortrait(k);
       if (!pic) this.shopMissing = true;
-      const name = snack ? t(`snack.${k}`) : activity ? t(TRAIN_TOOLS.includes(k) ? `tool.${k}` : `activity.${k}`) : t(`furniture.${k}`);
+      const name = snack ? t(`snack.${k}`) : activity && !SERVICES.includes(k) ? t(TRAIN_TOOLS.includes(k) ? `tool.${k}` : `activity.${k}`) : t(`furniture.${k}`);
       const price = snack ? BALANCE.snackCost : PRICES[k] ?? BALANCE.decorationCost;
       // (the track: its price per tile)
       const priceText = k === 'trainTrack' ? t('tool.perTile', { n: BALANCE.trainTrackCost }) : t('tool.price', { n: price });
-      const help = snack ? t('snack.help') : HELP[k]?.() ?? t('decor.gardenHelp');
+      const help = snack ? t('snack.help') : HELP[k]?.() ?? t(PATH_GARDEN.has(k) ? 'decor.gardenPathHelp' : 'decor.gardenHelp');
       const fallback = snack ? 'snack' : activity ? 'activity' : k === 'atm' ? 'atm' : 'decoration';
       return `<button data-thing="${k}" title="${esc(help)}"><img src="${pic ?? this.img(fallback)}"><small>${esc(name)}</small><small class="price">${esc(priceText)}</small></button>`;
     };

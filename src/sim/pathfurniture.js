@@ -1,10 +1,17 @@
 // Things that can also stand on a path tile, at its edge, without blocking it (the visitors walk past them):
-// the cash machine, the information lecterns and the drinking fountain. Such a building has `onPath: true` and takes
-// no tile of the grid (the tile stays a path); `rot` says which way it faces, and it stands at the edge behind it.
+// the cash machine, the information lecterns, the drinking fountain, the park map and the garden furniture (benches,
+// bins, street lamps, potted plants, shrubs, flower boxes: not the mossy rocks, a whole tile). Such a building has
+// `onPath: true` and takes no tile of the grid (the tile stays a path); `rot` says which way it faces, and it stands
+// at the edge behind it.
 import { turns, turnOffset } from './facing.js';
 import { containsTile } from './enclosure.js';
 
-export const PATH_FURNITURE = new Set(['atm', 'lectern', 'fountain']);
+export const PATH_FURNITURE = new Set(['atm', 'lectern', 'fountain', 'parkMap', 'decoration']);
+// the garden decorations (their `look`, src/render3d/park-scene.js GARDEN) that can stand on a path
+export const PATH_GARDEN = new Set(['parkBench', 'trashCan', 'streetLamp', 'pottedPlant', 'shrubClump', 'flowerBox']);
+
+// Whether this kind of thing (a garden decoration: its look) can stand on a path.
+export const goesOnPath = (type, look) => PATH_FURNITURE.has(type) && (type !== 'decoration' || PATH_GARDEN.has(look));
 
 // How far (tiles) from the middle of its tile it stands, toward its back edge: 0.3 m short of it (2.5 m tiles).
 export const PATH_EDGE = 0.5 - 0.3 / 2.5;
@@ -35,8 +42,8 @@ function enclosureSide(builder, tx, ty) {
 }
 
 // Can it go on this path tile: a plain path (not a bridge, a stair, a tunnel ramp), free; a lectern beside an enclosure.
-export function pathSpotOk(builder, type, tx, ty) {
-  if (!PATH_FURNITURE.has(type) || !builder.grid.isPath(tx, ty)) return false;
+export function pathSpotOk(builder, type, tx, ty, look) {
+  if (!goesOnPath(type, look) || !builder.grid.isPath(tx, ty)) return false;
   const t = builder.grid.getTile(tx, ty);
   if (t.axis || t.stair || t.ramp || t.tunnel || pathFurnitureAt(builder, tx, ty)) return false;
   return type !== 'lectern' || enclosureSide(builder, tx, ty) !== null;

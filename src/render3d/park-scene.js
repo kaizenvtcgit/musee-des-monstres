@@ -801,10 +801,10 @@ export class ParkScene {
     }
     if (b.type === 'snack') {
       // the stand the player chose in the Snack menu: the Kraken's waffles or the Dragon's grill (src/config/stands.js)
-      const { model, front, fire } = standOf(b);
-      // a real kiosk next to the visitors: counter about waist high, the edge of its roof about 2.3 m up
-      // (3.1 m across: it overhangs its tile a little)
-      this.placeModel(group, model, cx, cz, 3.1, this.facing(b) + front, b.id);
+      const { model, width, front, fire } = standOf(b);
+      // a real kiosk next to the visitors: counter about waist high, its vendor as tall as them
+      // (3.1 m across or more: it overhangs its tile a little)
+      this.placeModel(group, model, cx, cz, width, this.facing(b) + front, b.id);
       if (fire) this.addFire(group, cx, cz, this.facing(b) + front, fire);
     } else if (b.type === 'atm') {
       // the cash machine (src/assets/3d/atm.glb.json, from models/parking/ATM.fbx): 0.67 m wide, its screen
@@ -1822,6 +1822,8 @@ export class ParkScene {
     }
     if (v.state === 'watching' && v.reading) {
       const b = this.world.builder.buildings.get(v.reading);
+      // (a park map on its path tile: facing its front, the map perhaps beside it)
+      if (b?.onPath) return quarterAngle(b.rot ?? 0) + Math.PI;
       return b ? toward(b.x0, b.y0) : null;
     }
     // at the mini-golf: on a tee toward its cup, giving its club back toward the cashier, served facing the window

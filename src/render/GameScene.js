@@ -23,7 +23,7 @@ import { HABITAT_FAMILY, habitatFits } from '../config/species.js';
 import { rectsOf, containsTile } from '../sim/enclosure.js';
 import { capacity } from '../sim/breeding.js';
 import { lecternSpotOk } from '../sim/lectern.js';
-import { PATH_FURNITURE, pathSpotOk, pathFacing } from '../sim/pathfurniture.js';
+import { goesOnPath, pathSpotOk, pathFacing } from '../sim/pathfurniture.js';
 import { canPlaceParking, parkingTiles, parkingRow, isOnParking, PARKING_W } from '../sim/parking.js';
 import { checkPlatform, platformLayout, autoPlatformRot, layoutOf } from '../sim/feeding.js';
 import { checkLabyrinth, labyrinthLayout, autoLabyrinthRot } from '../sim/labyrinth.js';
@@ -836,8 +836,8 @@ export class GameScene extends Phaser.Scene {
     if (this.tool.type === 'trainStation') {
       return (tile && [0, 1, 2, 3].find((q) => this.world.builder.checkStation(tile.tx, tile.ty, q).ok)) ?? 0;
     }
-    // the cash machine or a lectern on a path: its back to the edge it stands at (src/sim/pathfurniture.js)
-    if (tile && PATH_FURNITURE.has(this.tool.type) && this.world.grid.isPath(tile.tx, tile.ty)) return pathFacing(this.world.builder, this.tool.type, tile.tx, tile.ty);
+    // the cash machine, a lectern, a bench... on a path: its back to the edge it stands at (src/sim/pathfurniture.js)
+    if (tile && goesOnPath(this.tool.type, this.tool.look) && this.world.grid.isPath(tile.tx, tile.ty)) return pathFacing(this.world.builder, this.tool.type, tile.tx, tile.ty);
     if (['snack', 'souvenir', 'lectern', 'fountain', 'parkMap'].includes(this.tool.type)) return tile ? faceToPath(this.world.grid, tile.tx, tile.ty, tile.tx, tile.ty) : 0;
     if (this.tool.type === 'shelter') return 0;
     return null;
@@ -1009,10 +1009,13 @@ export class GameScene extends Phaser.Scene {
     const ok = cells.length > 0 && cells.every((c) => c.ok);
     const one = { x0: tile.tx, y0: tile.ty, x1: tile.tx, y1: tile.ty };
     if (['snack', 'souvenir', 'atm', 'lectern', 'fountain', 'parkMap'].includes(type)) {
-      const onPath = PATH_FURNITURE.has(type) && this.world.grid.isPath(tile.tx, tile.ty);
+      const onPath = goesOnPath(type, look) && this.world.grid.isPath(tile.tx, tile.ty);
       return { type, ...one, rot: q ?? 0, look, variant, onPath, ok };
     }
-    if (type === 'decoration' && look) return { type, ...one, rot: q, look, ok };
+    if (type === 'decoration' && look) {
+      const onPath = goesOnPath(type, look) && this.world.grid.isPath(tile.tx, tile.ty);
+      return { type, ...one, rot: q, look, onPath, ok };
+    }
     if (type === 'feedingPlatform') {
       const c = checkPlatform(this.world.builder, tile.tx, tile.ty, q ?? 0);
       return { type, ...platformLayout(tile.tx, tile.ty, q ?? 0).rect, rot: q ?? 0, inWater: !!c.inWater, ok };
@@ -1233,10 +1236,10 @@ export class GameScene extends Phaser.Scene {
     }
     // the cash machine or a lectern: also on a path (src/sim/pathfurniture.js); a lectern on the grass beside an
     // enclosure and a path (src/sim/lectern.js)
-    if (PATH_FURNITURE.has(type)) {
+    if (goesOnPath(type, this.tool.look)) {
       const b = this.world.builder;
       const onGrass = grid.isFree(tile.tx, tile.ty) && (type !== 'lectern' || lecternSpotOk(b, tile.tx, tile.ty));
-      diamondAt(tile.tx, tile.ty, onGrass || pathSpotOk(b, type, tile.tx, tile.ty));
+      diamondAt(tile.tx, tile.ty, onGrass || pathSpotOk(b, type, tile.tx, tile.ty, this.tool.look));
       return cells;
     }
     diamondAt(tile.tx, tile.ty, grid.isFree(tile.tx, tile.ty));

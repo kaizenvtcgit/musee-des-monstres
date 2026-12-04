@@ -5,8 +5,9 @@
 // visit (readParkMap), a little more pleased.
 import { BALANCE } from '../config/balance.js';
 import { HABITAT_FAMILY } from '../config/species.js';
-import { PARK_MAP_CENTRE, PARK_MAP_READ } from '../config/services.js';
+import { PARK_MAP_CENTRE, PARK_MAP_READ, PARK_MAP_PATH_BACK } from '../config/services.js';
 import { tilePoint, frontTile } from './footprint.js';
+import { pathEdgeOffset } from './pathfurniture.js';
 
 // What each tile of the map shows.
 export const MAP_CELL = { grass: 0, path: 1, building: 2, entrance: 3, track: 4 };
@@ -38,11 +39,20 @@ export function parkMapCells(w) {
   return { w: grid.w, h: grid.h, cells };
 }
 
-// Where it stands on the map ("Vous êtes ici"): where one reads it, in world tiles.
-export const parkMapHere = (grid, b) => tilePoint(grid, b, PARK_MAP_CENTRE, PARK_MAP_READ);
+// Where its centre is, from the middle of its tile (tiles): on a path, against the edge behind it (2.5 m tiles).
+export const parkMapOffset = (b) => (b.onPath ? pathEdgeOffset(b, PARK_MAP_PATH_BACK / 2.5) : { dx: 0, dy: 0 });
 
-// The path tile in front of it, or null.
-export const parkMapTile = (grid, b) => frontTile(grid, b);
+// Where it stands on the map ("Vous êtes ici"): where one reads it, in world tiles.
+export function parkMapHere(grid, b) {
+  const p = tilePoint(grid, b, PARK_MAP_CENTRE, PARK_MAP_READ), o = parkMapOffset(b);
+  return { x: p.x + o.dx, y: p.y + o.dy };
+}
+
+// The path tile where one reads it (in front of it; standing on a path: that tile), or null.
+export function parkMapTile(grid, b) {
+  if (!b.onPath) return frontTile(grid, b);
+  return grid.isPath(b.x0, b.y0) ? { tx: b.x0, ty: b.y0 } : null;
+}
 
 // A visitor walking onto the tile in front of a park map: once a visit, now and then, it stops to read it.
 export function readParkMap(v, ctx) {

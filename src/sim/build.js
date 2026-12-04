@@ -6,7 +6,7 @@ import { turns, faceToPath } from './facing.js';
 import { checkBridge } from './bridge.js';
 import { checkTunnel, tunnelOn } from './tunnel.js';
 import { lecternSpotOk } from './lectern.js';
-import { PATH_FURNITURE, pathSpotOk, pathFacing, pathFurnitureAt } from './pathfurniture.js';
+import { goesOnPath, pathSpotOk, pathFacing, pathFurnitureAt } from './pathfurniture.js';
 import { checkPlatform, autoPlatformRot, markPlatform, layoutOf, underPontoon } from './feeding.js';
 import { checkZipline, markZipline } from './zipline.js';
 import { createTrain, markTrain, atQuay, circuitTiles, isStraightTile, trainStatus } from './train.js';
@@ -622,15 +622,18 @@ export class Builder {
     const def = BUILDING_DEFS[type];
     const x1 = tx + def.size - 1, y1 = ty + def.size - 1;
     if (!this.grid.inBounds(tx, ty) || !this.grid.inBounds(x1, y1)) return fail('outOfBounds');
-    // the cash machine or a lectern on a path: at the edge of the tile, which stays a path (src/sim/pathfurniture.js)
+    // the cash machine, a lectern, the park map, a bench... on a path: at the edge of the tile, which stays a path
+    // (src/sim/pathfurniture.js)
     if (this.#trackBusy(tx, ty, x1, y1)) return fail('trackBusy');
-    if (PATH_FURNITURE.has(type) && this.grid.isPath(tx, ty)) {
+    if (goesOnPath(type, opts.look) && this.grid.isPath(tx, ty)) {
       if (this.grid.getTile(tx, ty).track) return fail('occupied');
-      if (!pathSpotOk(this, type, tx, ty)) return fail(type === 'lectern' && !pathFurnitureAt(this, tx, ty) ? 'lecternPlace' : 'occupied');
+      if (!pathSpotOk(this, type, tx, ty, opts.look)) return fail(type === 'lectern' && !pathFurnitureAt(this, tx, ty) ? 'lecternPlace' : 'occupied');
       if (!this.wallet.spend(opts.free ? 0 : def.price)) return fail('noMoney');
       const id = `${type}${this.nextId++}`;
       const rot = opts.rot != null ? turns(opts.rot) : pathFacing(this, type, tx, ty);
-      this.buildings.set(id, { id, type, x0: tx, y0: ty, x1: tx, y1: ty, price: opts.free ? 0 : def.price, fixed: false, onPath: true, rot });
+      const b = { id, type, x0: tx, y0: ty, x1: tx, y1: ty, price: opts.free ? 0 : def.price, fixed: false, onPath: true, rot };
+      if (opts.look) b.look = opts.look; // (a garden decoration: which one)
+      this.buildings.set(id, b);
       this.grid.version++; // drawn
       this.refreshTrains();
       return { ok: true, id };
