@@ -21,6 +21,8 @@ import { stationLayout, bendAt, boardingWay, alightingWay, STATION_ORIGIN_M } fr
 import { consistPose, vehiclePoint, driverHome } from '../sim/train-run.js';
 import { turnOffset, quarterAngle } from '../sim/facing.js';
 import { containsTile } from '../sim/enclosure.js';
+import { seatBody as seatPerson } from './visiteuse3d.js';
+import { SEATED } from '../render/visiteuse.js';
 
 const TILE = 2.5; // metres per tile (the sim's TILE_M)
 const deg = (d) => (d * Math.PI) / 180;
@@ -637,22 +639,10 @@ export function buildTrain3d(kits, train, T, spawnPerson) {
   // the passengers: id -> { e (once spawned), state: 'seat' | 'walk', hipsY }
   const people = new Map();
   let spawnFailed = false;
+  // seated: the Idle pose bent, or the 40-animation visitor's own seated clip (src/render3d/visiteuse3d.js)
   const seatBody = (p) => {
-    const e = p.e;
-    for (const a of Object.values(e.actions)) a.stop();
-    e.current = null;
-    e.obj.position.set(0, 0, 0);
-    e.obj.rotation.set(0, 0, 0);
-    if (e.actions.Idle) {
-      e.actions.Idle.reset().play();
-      e.mixer.update(0);
-      e.actions.Idle.paused = true;
-    }
-    seatedPose(e.obj);
-    let hips = null;
-    e.obj.traverse((o) => { if (!hips && o.isBone && /Hips/.test(o.name)) hips = o; });
-    e.obj.updateMatrixWorld(true);
-    p.hipsY = hips ? hips.getWorldPosition(new THREE.Vector3()).y : 0.5;
+    p.seat = seatPerson(p.e, SEATED.train);
+    p.hipsY = p.seat.hipsY;
     p.state = 'seat';
   };
   const walkBody = (p) => {
@@ -749,8 +739,12 @@ export function buildTrain3d(kits, train, T, spawnPerson) {
         if (!veh) continue;
         v3.set(sp.along, sp.y + SEAT_HIP - p.hipsY, sp.z);
         veh.pivot.localToWorld(v3);
-        e.obj.position.copy(v3);
-        e.obj.rotation.set(0, veh.pivot.rotation.y + SEAT_FACING, 0);
+        const yaw = veh.pivot.rotation.y + SEAT_FACING;
+        // (her own hips, off her feet in her seated clip, where the others' are)
+        const { hipX = 0, hipZ = 0, animated } = p.seat ?? {};
+        e.obj.position.set(v3.x - (hipX * Math.cos(yaw) + hipZ * Math.sin(yaw)), v3.y, v3.z - (-hipX * Math.sin(yaw) + hipZ * Math.cos(yaw)));
+        e.obj.rotation.set(0, yaw, 0);
+        if (animated) e.mixer.update(dt);
       }
     }
     for (const [id, p] of people) {

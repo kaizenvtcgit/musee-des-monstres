@@ -66,4 +66,21 @@ describe('level crossings and fenced track', () => {
     expect(spots).toContainEqual({ tx: 17, ty: 10 });
     expect(spots.some((c) => c.ty === 12)).toBe(false);
   });
+
+  it('track laid right in front of an entrance (the stairs of a feeding platform): a crossing there, the way in kept', () => {
+    const { w, b, id } = world();
+    for (let x = 14; x <= 30; x++) b.placePath(x, 11); // a path along the north side of the track
+    b.placePath(21, 12); // the foot of the platform's stairs
+    b.placeEnclosure(19, 15, 25, 18, 'water');
+    // the platform on x 20..23, y 13..14, facing the basin (rot 0): its stairs (21, 13), their foot (21, 12)
+    expect(b.placeBuilding('feedingPlatform', 22, 14, { rot: 0 }).ok).toBe(true);
+    expect(b.extendTrack(id, tr(Array.from({ length: 15 }, (_, i) => [14 + i, 12]))).ok).toBe(true);
+    expect(w.grid.isCrossing(21, 12)).toBe(true);
+    expect(w.grid.isWalkable(21, 12)).toBe(true);
+    // (the rest of the track along the path stays fenced off)
+    expect(w.grid.isCrossing(20, 12)).toBe(false);
+    expect(w.grid.isCrossing(22, 12)).toBe(false);
+    // up the stairs from the path, over the track
+    expect(findPath(w.grid, { tx: 16, ty: 11 }, { tx: 21, ty: 13 })).not.toBeNull();
+  });
 });

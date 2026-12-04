@@ -490,8 +490,28 @@ class Park3D {
     if (fps < 28) this.park.setQuality(this.park.quality + 1);
   }
 
+  // The test mode (src/render/ui.js): the camera from above put over a visitor, once (lookAtVisitor) or following
+  // her as she goes (followVisitor; null: no more).
+  lookAtVisitor(id) {
+    const v = this.park.world.visitors.find((x) => x.id === id);
+    if (!v?.pos || this.mode !== 'top') return;
+    const top = this.modes.top;
+    top.target.set(v.pos.x * T, 0, v.pos.y * T);
+    top.dist = Math.min(top.dist, 22);
+  }
+
+  followVisitor(id) {
+    this.followId = id;
+    if (id) this.lookAtVisitor(id);
+  }
+
   frame() {
     const raw = this.clock.getDelta();
+    if (this.followId && this.mode === 'top') {
+      const v = this.park.world.visitors.find((x) => x.id === this.followId);
+      if (!v || v.state === 'gone') this.followId = null;
+      else if (v.pos) this.modes.top.target.lerp(new THREE.Vector3(v.pos.x * T, 0, v.pos.y * T), Math.min(1, raw * 4));
+    }
     if (raw < 1) this.adaptQuality(raw); // (a long pause: the tab was hidden)
     const dt = Math.min(raw, 0.1);
     const time = this.clock.elapsedTime;

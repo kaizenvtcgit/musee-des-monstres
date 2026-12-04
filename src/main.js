@@ -17,6 +17,8 @@ world.wallet.unlimited = testMode;
 world.expeditionBase.instant = testMode;
 world.hatchery.instant = testMode;
 const ui = createUI(world, { resumed: !!saved, testMode });
+// (test mode only: the park at hand in the browser's console, for checking what is going on)
+if (testMode) window.museeTest = { world, ui };
 startAutosave(world, () => ui.onSaved());
 
 // Phaser runs the game, hidden (src/render/GameScene.js): it draws nothing, so a 1 px canvas, no input,

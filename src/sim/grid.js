@@ -81,6 +81,9 @@ export class Grid {
   // A level crossing: a straight track tile on a path that the path really crosses, the path going on on both sides
   // of the track, for at most CROSSING_MAX tiles along it (a path up to 3 tiles wide). Visitors walk over it, the
   // rame stops for them. Track laid along a path is not one: nobody walks on it, it is fenced off (src/render3d/train3d.js).
+  // Except in front of an entrance (`entranceFoot`, set by the Builder: the foot of a feeding platform's stairs, of a
+  // bridge's stairs or a tunnel's ramp, the way into a labyrinth, a mini-golf, a veillée): there the path need only go
+  // on on one side, the entrance being on the other, so that the track never shuts anyone out.
   isCrossing(tx, ty) {
     const t = this.getTile(tx, ty);
     if (!t || !t.track || t.ground !== 'path' || !t.trackAxis || t.tunnel) return false;
@@ -88,7 +91,8 @@ export class Grid {
     const across = (x, y) => {
       const u = this.getTile(x, y);
       if (!u || u.track !== t.track || u.ground !== 'path' || u.trackAxis !== t.trackAxis) return false;
-      return this.isFootpath(x + ay, y + ax) && this.isFootpath(x - ay, y - ax);
+      const a = this.isFootpath(x + ay, y + ax), b = this.isFootpath(x - ay, y - ax);
+      return (a && b) || ((a || b) && !!this.entranceFoot?.(x, y));
     };
     if (!across(tx, ty)) return false;
     let n = 1;

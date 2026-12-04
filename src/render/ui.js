@@ -17,7 +17,8 @@ import { onMinigolf } from '../sim/minigolf.js';
 import { atVeillee } from '../sim/veillee.js';
 import { untilEvening } from '../sim/daytime.js';
 import { temperatureOf, heatOf, setTestHeat } from '../sim/temperature.js';
-import { setTestHour, setTestRain, hurtSomeone } from '../sim/testcontrols.js';
+import { setTestHour, setTestRain, hurtSomeone, addVisitors, testPlaces, sendTestVisitor } from '../sim/testcontrols.js';
+import { visiteuseTest } from '../render3d/visiteuse3d.js';
 import { eraseGame } from '../save/storage.js';
 import { geometryOf, rideProfile } from '../sim/zipline.js';
 import { SEATS_TOTAL } from '../sim/train-model.js';
@@ -100,7 +101,7 @@ class UI {
       <div id="pathmenu" class="card"></div>
       <div id="pathwidth" class="card" style="display:none"></div>
       <div id="help" class="card">${esc(t('hud.help'))}</div>
-      ${testMode ? `<div id="testbadge" class="card"><span title="${esc(t('test.help'))}">${esc(t('test.badge'))}</span><span id="testctl"></span></div>` : ''}`;
+      ${testMode ? `<div id="testbadge" class="card"><span class="testgrip" title="${esc(t('test.help'))} ${esc(t('test.drag'))}">⠿ ${esc(t('test.badge'))}</span><span id="testctl"></span></div>` : ''}`;
     this.el = (id) => this.root.querySelector(`#${id}`);
     this.el('hud').addEventListener('pointerdown', (e) => this.onHud(e));
     this.el('panel').addEventListener('pointerdown', (e) => this.onPanel(e));
@@ -112,6 +113,7 @@ class UI {
     this.el('pathmenu').addEventListener('pointerdown', (e) => this.onPathMenu(e));
     this.el('pathwidth').addEventListener('pointerdown', (e) => this.onPathWidth(e));
     this.el('testbadge')?.addEventListener('pointerdown', (e) => this.onTestControls(e));
+    if (testMode) this.floatTestBadge();
     for (const id of ['hud', 'panel', 'toolbar', 'habitats', 'decors', 'shop', 'objectives', 'pathmenu']) {
       this.el(id).addEventListener('wheel', (e) => e.stopPropagation());
     }
@@ -545,7 +547,85 @@ class UI {
       const v = hurtSomeone(w, d.hurt);
       this.hint(t(v ? `test.hurt.done.${d.hurt}` : 'test.hurt.none'), !v);
     }
+    // the 40-animation visitor alone on a stage, a button per clip (loaded only when asked for)
+    if (d.visiteuse !== undefined) visiteuseTest.all = d.visiteuse === 'all';
+    if (d.addvis !== undefined) this.hint(t('test.visitors.added', { n: addVisitors(w, Number(d.addvis)) }));
+    // the test visitor (drawn as the 40-animation visitor) put at a place of the park, the camera on her
+    if (d.sendopen !== undefined) this.testSendOpen = !this.testSendOpen;
+    if (d.send !== undefined) {
+      const [kind, id] = d.send.split('|');
+      const r = sendTestVisitor(w, kind, id);
+      visiteuseTest.ids.add(r.v.id);
+      if (r.ok) this.view3d?.lookAtVisitor?.(r.v.id);
+      this.hint(t(r.ok ? 'test.send.done' : `test.send.${r.why}`), !r.ok);
+    }
+    if (d.follow !== undefined) this.view3d?.followVisitor?.(this.view3d.followId ? null : w.testVisitorId ?? null);
+    if (d.anims !== undefined) import('../render3d/animtester.js').then((m) => m.openAnimTester());
     this.refresh();
+  }
+
+  // The test mode's panel floats: dragged by its title anywhere on the screen, and found where it was left
+  // (remembered in this browser).
+  floatTestBadge() {
+    const box = this.el('testbadge'), grip = box.querySelector('.testgrip');
+    const KEY = 'musee-test-panel';
+    const put = (x, y) => {
+      const w = box.offsetWidth, h = box.offsetHeight;
+      x = Math.max(0, Math.min(window.innerWidth - w, x));
+      y = Math.max(0, Math.min(window.innerHeight - Math.min(h, 40), y));
+      Object.assign(box.style, { left: `${x}px`, top: `${y}px`, right: 'auto' });
+      return { x, y };
+    };
+    try {
+      const at = JSON.parse(localStorage.getItem(KEY));
+      if (at) put(at.x, at.y);
+    } catch { /* (no position kept) */ }
+    let drag = null;
+    grip.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const r = box.getBoundingClientRect();
+      drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+      try { grip.setPointerCapture(e.pointerId); } catch { /* (a pointer already gone) */ }
+      box.classList.add('dragging');
+    });
+    grip.addEventListener('pointermove', (e) => {
+      if (drag) put(e.clientX - drag.dx, e.clientY - drag.dy);
+    });
+    const drop = (e) => {
+      if (!drag) return;
+      drag = null;
+      box.classList.remove('dragging');
+      const r = box.getBoundingClientRect();
+      try { localStorage.setItem(KEY, JSON.stringify(put(r.left, r.top))); } catch { /* (private browsing) */ }
+      if (grip.hasPointerCapture(e.pointerId)) grip.releasePointerCapture(e.pointerId);
+    };
+    grip.addEventListener('pointerup', drop);
+    grip.addEventListener('pointercancel', drop);
+    // (the window made smaller: kept on screen)
+    window.addEventListener('resize', () => {
+      if (box.style.left) { const r = box.getBoundingClientRect(); put(r.left, r.top); }
+    });
+  }
+
+  // The places the test visitor can be sent to (src/sim/testcontrols.js testPlaces), shown on demand.
+  renderTestPlaces() {
+    const following = !!this.view3d?.followId;
+    let html = `<div class="testrow"><span>${esc(t('test.send'))}</span>`
+      + `<button data-sendopen class="${this.testSendOpen ? 'active' : ''}">${esc(t(this.testSendOpen ? 'test.send.close' : 'test.send.open'))}</button>`
+      + `<button data-follow class="${following ? 'active' : ''}">${esc(t('test.follow'))}</button></div>`;
+    if (!this.testSendOpen) return html;
+    const places = testPlaces(this.world);
+    if (!places.length) return `${html}<div class="testrow testplaces"><i>${esc(t('test.send.none'))}</i></div>`;
+    const many = (kind) => places.filter((p) => p.kind === kind).length > 1;
+    html += '<div class="testrow testplaces">';
+    for (const p of places) {
+      let label = t(`test.place.${p.kind}`);
+      if (p.species) label += ` · ${t(`species.${p.species}`)}`;
+      if (many(p.kind)) label += ` ${p.n}`;
+      html += `<button data-send="${esc(`${p.kind}|${p.id}`)}">${esc(label)}</button>`;
+    }
+    return `${html}</div>`;
   }
 
   renderTestControls() {
@@ -556,7 +636,13 @@ class UI {
     return row('hour', wx.testHour, ['auto', 'morning', 'noon', 'evening', 'night'])
       + row('rain', wx.testRain, ['auto', 'on', 'off'])
       + row('heat', wx.testHeat, ['auto', 'hot', 'mild', 'cold'])
-      + `<div class="testrow"><span>${esc(t('test.hurt'))}</span><button data-hurt="bobo">${esc(t('test.hurt.bobo'))}</button><button data-hurt="malaise">${esc(t('test.hurt.malaise'))}</button></div>`;
+      + `<div class="testrow"><span>${esc(t('test.hurt'))}</span><button data-hurt="bobo">${esc(t('test.hurt.bobo'))}</button><button data-hurt="malaise">${esc(t('test.hurt.malaise'))}</button></div>`
+      + `<div class="testrow"><span>${esc(t('test.visitors'))}</span>`
+      + `<button data-visiteuse="mixed" class="${visiteuseTest.all ? '' : 'active'}">${esc(t('test.visitors.mixed'))}</button>`
+      + `<button data-visiteuse="all" class="${visiteuseTest.all ? 'active' : ''}">${esc(t('test.visitors.all'))}</button>`
+      + `<button data-addvis="5">${esc(t('test.visitors.add'))}</button></div>`
+      + this.renderTestPlaces()
+      + `<div class="testrow"><span>${esc(t('test.anims'))}</span><button data-anims>${esc(t('test.anims.open'))}</button></div>`;
   }
 
   onHud(e) {

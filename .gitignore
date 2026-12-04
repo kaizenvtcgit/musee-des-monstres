@@ -14,3 +14,5 @@ models/yeti/*.png
 models/decor-3d.glb
 # Blender's automatic backups (*.blend1, *.blend2...)
 *.blend[0-9]
+# the 40-animation visitor as exported (37 MB): converted by scripts/3d/visiteuse-to-glb.py into src/assets/3d/visiteuse.glb.json
+models/visiteuse/*.fbx

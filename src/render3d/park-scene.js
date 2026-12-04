@@ -40,7 +40,8 @@ import { GOLF_POINTS } from '../config/minigolf.js';
 import { buildVeillee, veilleePoint, tellerPlace, audienceYaw, TELLER_MODEL, SEAT_HIP, SEAT_BACK } from './veillee3d.js';
 import { veilleeView, atVeillee } from '../sim/veillee.js';
 import { SEATS, ROW_FOCUS, TELLER_HEIGHT, SPECTRE_HEIGHT } from '../config/veillee.js';
-import { seatedPose } from './train3d.js';
+import { VISITEUSE, visiteuseTest, prepareVisiteuse, setUpVisiteuse, seatBody, seatedClip, placeSeated } from './visiteuse3d.js';
+import { visiteuseClips, veilleeSeatedClip, SEATED } from '../render/visiteuse.js';
 import { dayClock } from '../sim/daytime.js';
 import { buildToilets, buildFountain, buildRefuge } from './services3d.js';
 import { buildParkMap } from './parkmap3d.js';
@@ -94,7 +95,10 @@ const CLIPS = {
 const REVERSED = { golem: ['walk'] };
 // the park's services and their models (src/assets/3d/*.glb.json)
 const SERVICE_MODELS = { toilets: 'toilettes', fountain: 'borne-eau', refuge: 'refuge', parkMap: 'plan-parc', firstAid: 'poste-secours', banquet: 'banquet' };
-const VISITOR_MODELS = ['person-men-casual_2', 'person-women-casual', 'person-men-suit', 'person-women-formal'];
+// (visiteuse: the 40-animation visitor, src/config/visiteuse.js; a Mixamo rig, so not hung on a zipline, whose
+// harness pose turns the other visitors' bones by name: see ZIPLINE_MODELS)
+const VISITOR_MODELS = ['person-men-casual_2', 'person-women-casual', 'person-men-suit', 'person-women-formal', 'visiteuse'];
+const ZIPLINE_MODELS = VISITOR_MODELS.filter((m) => m !== 'visiteuse');
 const KEEPER_MODEL = 'person-men-worker';
 const VENDOR_MODEL = 'vendor-snack';
 const VENDOR_HEIGHT = 1.65;
@@ -742,7 +746,7 @@ export class ParkScene {
       this.ziplineKit().then((kit) => {
         if (this.buildGroup !== group) return; // rebuilt meanwhile
         const n = Number(String(z.id).replace(/\D/g, '')) || 0;
-        const zg = buildZipline(kit, z, geometryOf(z), T, this.spawn(VISITOR_MODELS[n % VISITOR_MODELS.length], 1.75));
+        const zg = buildZipline(kit, z, geometryOf(z), T, this.spawn(ZIPLINE_MODELS[n % ZIPLINE_MODELS.length], 1.75));
         group.add(zg.group);
         ziplines.push(zg);
       }).catch((err) => console.error(err));
@@ -1287,6 +1291,7 @@ export class ParkScene {
               o.frustumCulled = false; // skinned: its bounds do not follow the animation
             }
           });
+          if (name === VISITEUSE) prepareVisiteuse(g.animations); // (her clips that walk forward: held in place)
           const box = new THREE.Box3().setFromObject(g.scene);
           return { scene: g.scene, animations: g.animations, box, gltf: g };
         });
@@ -1314,7 +1319,8 @@ export class ParkScene {
     const mixer = new THREE.AnimationMixer(inner);
     const actions = {};
     for (const clip of m.animations) actions[clip.name] = mixer.clipAction(clip);
-    return { obj, mixer, actions, current: null };
+    const e = { obj, mixer, actions, current: null };
+    return name === VISITEUSE ? setUpVisiteuse(e) : e;
   }
 
   play(e, name, fade = 0.3) {
@@ -1336,13 +1342,20 @@ export class ParkScene {
         map.set(it.id, e);
         make(it).then((body) => {
           if (map.get(it.id) !== e) return;
-          Object.assign(e, body, { loading: false, kind: it.kind, height: it.h });
+          Object.assign(e, body, { loading: false, kind: it.kind, height: it.h, modelName: it.model });
           e.obj.position.set(it.x * T, 0, it.y * T);
           this.s3.add(e.obj);
         }).catch(() => { e.failed = true; }); // this model could not be loaded: nobody drawn
         continue;
       }
       if (e.loading) continue;
+      // (another model for it now: the test mode's "only her"; drawn again, the next time round)
+      if (it.model && e.modelName && e.modelName !== it.model) {
+        if (e.obj) this.s3.remove(e.obj);
+        if (e.bubble) this.s3.remove(e.bubble);
+        map.delete(it.id);
+        continue;
+      }
       const nx = it.x * T, nz = it.y * T;
       const dx = nx - e.obj.position.x, dz = nz - e.obj.position.z;
       const d = Math.hypot(dx, dz);
@@ -1357,6 +1370,7 @@ export class ParkScene {
         else if (it.face != null) this.turnTo(e, it.face, dt);
         this.play(e, e.moving > 0.5 ? it.walk : it.idle);
         if (e.actions?.[it.walk]) e.actions[it.walk].timeScale = it.walkScale ?? 1;
+        if (it.idleScale != null && e.actions?.[it.idle]) e.actions[it.idle].timeScale = it.idleScale;
       }
       e.mixer.update(dt);
       this.syncBubble(e, it.bubble, it.icon);
@@ -1633,6 +1647,7 @@ export class ParkScene {
   modelOf({ kind, id, speciesId }) {
     if (kind === 'monster') return speciesId;
     if (kind === 'keeper') return KEEPER_MODEL;
+    if (visiteuseTest.all || visiteuseTest.ids.has(id)) return VISITEUSE; // (the test mode: everyone as the 40-animation visitor)
     const k = [...String(id)].reduce((s, c) => s * 31 + c.charCodeAt(0), 7) >>> 0;
     return VISITOR_MODELS[k % VISITOR_MODELS.length];
   }
@@ -1651,7 +1666,14 @@ export class ParkScene {
       // (at the first-aid post behind its lowered blind, or on its table; seated at a banquet: syncVeillees)
       if (v.aid?.hidden || v.aid?.pose || (v.state === 'banquet' && feastPose(v, this.world.builder.buildings.get(v.feast?.id))?.seated)) continue;
       const k = [...v.id].reduce((s, c) => s * 31 + c.charCodeAt(0), 7) >>> 0;
-      items.push({ id: v.id, kind: 'visitor', x: v.pos.x, y: v.pos.y, y3: this.heightOf(v), model: this.modelOf({ kind: 'visitor', id: v.id }), walk: v.state === 'fleeing' || v.target?.kind === 'refuge' ? 'Run' : 'Walk', idle: 'Idle', h: 1.62 + (k % 7) * 0.04, face: this.showFacing(v), ...this.follow(v.id) });
+      const model = this.modelOf({ kind: 'visitor', id: v.id });
+      const item = { id: v.id, kind: 'visitor', x: v.pos.x, y: v.pos.y, y3: this.heightOf(v), model, walk: v.state === 'fleeing' || v.target?.kind === 'refuge' ? 'Run' : 'Walk', idle: 'Idle', h: 1.62 + (k % 7) * 0.04, face: this.showFacing(v), ...this.follow(v.id) };
+      if (model === VISITEUSE) {
+        // her own clips for what she does (src/render/visiteuse.js), not the 2D scene's: only its mood bubble kept
+        const c = visiteuseClips(v, { time: this.world.time ?? 0, builder: this.world.builder });
+        Object.assign(item, { walk: c.move, idle: c.still, idleScale: this.world.speed ?? 1, drive: null });
+      }
+      items.push(item);
     }
     // the nurse of each first-aid post (src/sim/firstaid.js)
     for (const b of this.world.builder.buildings.values()) {
@@ -2051,34 +2073,39 @@ export class ParkScene {
         // (the same body as when it walks: its own id)
         this.spawn(this.modelOf({ kind: 'visitor', id: v.id }), this.visitorHeight(v.id)).then((e) => {
           if (this.veilleeSeated.get(id) !== p) return;
-          if (e.actions.Idle) {
-            e.actions.Idle.reset().play();
-            e.mixer.update(0);
-            e.actions.Idle.paused = true;
+          if (aid === 'lie') {
+            // (lying on a care table: standing as modelled, laid down by layOnTable)
+            if (e.actions.Idle) {
+              e.actions.Idle.reset().play();
+              e.mixer.update(0);
+              e.actions.Idle.paused = true;
+            }
+            p.seat = { hipsY: 0.5, hipX: 0, hipZ: 0, animated: false };
+          } else {
+            // her own seated clip when she has one (src/render/visiteuse.js SEATED), else the Idle pose bent
+            p.seat = seatBody(e, feast ? SEATED.banquet : refuge ? SEATED.refuge : aid ? SEATED.aid : SEATED.veillee);
           }
-          // (lying on a care table: standing as modelled, laid down by layOnTable)
-          if (!aid || aid === 'sit') seatedPose(e.obj);
-          let hips = null;
-          e.obj.traverse((o) => { if (!hips && o.isBone && /Hips/.test(o.name)) hips = o; });
-          e.obj.updateMatrixWorld(true);
-          p.hipsY = hips ? hips.getWorldPosition(new THREE.Vector3()).y : 0.5;
+          p.hipsY = p.seat.hipsY;
           p.e = e;
           this.s3.add(e.obj);
         }).catch(() => { p.failed = true; });
         continue;
       }
       if (!p.e) continue;
+      if (p.seat.animated) {
+        // (her seated clip plays on; at the Veillée it follows the story: a cry at the spectre, applause at the bow)
+        if (!feast && !refuge && !aid) seatedClip(p.e, veilleeSeatedClip(b.show?.phase === 'story' ? veilleeView(b, this.world.dayTime).clip : null));
+        p.e.mixer.update(dt * (this.world.speed ?? 1));
+      }
       if (feast) {
-        p.e.obj.position.set(feast.x * T - Math.sin(feast.face) * SEAT_BACK, feast.h + SEAT_HIP - p.hipsY, feast.y * T - Math.cos(feast.face) * SEAT_BACK);
-        p.e.obj.rotation.y = feast.face;
+        placeSeated(p.e.obj, p.seat, feast.x * T - Math.sin(feast.face) * SEAT_BACK, feast.h + SEAT_HIP, feast.y * T - Math.cos(feast.face) * SEAT_BACK, feast.face);
         continue;
       }
       if (aid) {
         const q = tablePlace(b, T);
         if (aid === 'lie') layOnTable(p.e.obj, q, this.visitorHeight(v.id));
         else {
-          p.e.obj.position.set(q.x - Math.sin(q.faceOut) * SEAT_BACK, q.y + SEAT_HIP - p.hipsY, q.z - Math.cos(q.faceOut) * SEAT_BACK);
-          p.e.obj.rotation.y = q.faceOut;
+          placeSeated(p.e.obj, p.seat, q.x - Math.sin(q.faceOut) * SEAT_BACK, q.y + SEAT_HIP, q.z - Math.cos(q.faceOut) * SEAT_BACK, q.faceOut);
         }
         continue;
       }
@@ -2086,16 +2113,14 @@ export class ParkScene {
         const s = REFUGE_PLACES[v.shelter.place];
         const q = refugePoint(b, s);
         const yaw = quarterAngle(b.rot ?? 0); // (its front)
-        p.e.obj.position.set(q.x * T - Math.sin(yaw) * SEAT_BACK, q.h + SEAT_HIP - p.hipsY, q.y * T - Math.cos(yaw) * SEAT_BACK);
-        p.e.obj.rotation.y = yaw;
+        placeSeated(p.e.obj, p.seat, q.x * T - Math.sin(yaw) * SEAT_BACK, q.h + SEAT_HIP, q.y * T - Math.cos(yaw) * SEAT_BACK, yaw);
         continue;
       }
       const s = SEATS[v.veil.seat];
       // a little back from the seat's middle, away from the rows' focus
       const dx = s.x - ROW_FOCUS.x, dz = s.z - ROW_FOCUS.z, d = Math.hypot(dx, dz);
       const at = veilleePoint(b, { x: s.x + (dx / d) * SEAT_BACK, y: s.y, z: s.z + (dz / d) * SEAT_BACK }, T);
-      p.e.obj.position.set(at.x, at.y + SEAT_HIP - p.hipsY, at.z);
-      p.e.obj.rotation.y = v.veil.face ?? audienceYaw(b);
+      placeSeated(p.e.obj, p.seat, at.x, at.y + SEAT_HIP, at.z, v.veil.face ?? audienceYaw(b));
     }
     for (const [id, p] of this.veilleeSeated) {
       if (seated.has(id)) continue;

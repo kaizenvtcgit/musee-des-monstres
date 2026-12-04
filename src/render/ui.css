@@ -153,10 +153,15 @@ button small { display: block; font-size: 11px; color: var(--muted); }
 /* test mode badge (src/testmode.js) */
 #testbadge { position: absolute; top: 62px; right: 10px; padding: 5px 12px; font-size: 12px; font-weight: 700; letter-spacing: 0.6px; color: #1a1205; background: rgba(240, 180, 40, 0.92); border-color: rgba(255, 220, 120, 0.9); }
 #testbadge { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+#testbadge { z-index: 50; }
+#testbadge .testgrip { cursor: grab; user-select: none; touch-action: none; padding: 2px 0; }
+#testbadge.dragging { opacity: 0.85; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+#testbadge.dragging .testgrip { cursor: grabbing; }
 #testctl { display: flex; flex-direction: column; gap: 3px; }
 #testctl .testrow { display: flex; align-items: center; gap: 3px; }
 #testctl .testrow > span { width: 82px; font-size: 11px; }
 #testctl button { font: inherit; font-size: 12px; padding: 2px 8px; cursor: pointer; color: #1a1205; background: rgba(255, 245, 215, 0.85); border: 1px solid rgba(90, 60, 10, 0.5); border-radius: 6px; }
+#testctl .testplaces { flex-wrap: wrap; max-width: 330px; padding-left: 85px; }
 #testctl button:hover { background: #fff6dc; }
 #testctl button.active, #testctl button.active:hover { background: #3a2a08; color: #ffe9a8; }
 /* the game cannot be shown (no 3D) */
@@ -181,3 +186,23 @@ button small { display: block; font-size: 11px; color: var(--muted); }
   #panel { top: auto; bottom: 84px; left: 6px; right: 6px; width: auto; max-height: 42vh; overflow-y: auto; }
   #toasts { top: auto; bottom: 150px; }
 }
+
+/* the test mode's animation tester (src/render3d/animtester.js) */
+#animtest { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: rgba(10, 12, 16, 0.6); font-family: inherit; color: #f2efe6; }
+#animtest .panel { display: flex; width: min(1200px, 96vw); height: min(760px, 92vh); background: #1d2026; border: 1px solid #4a505a; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
+#animtest .side { width: 330px; display: flex; flex-direction: column; border-right: 1px solid #3a3f48; }
+#animtest .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; font-size: 15px; border-bottom: 1px solid #3a3f48; }
+#animtest .help { margin: 0; padding: 8px 12px; font-size: 12px; color: #b9bcc4; }
+#animtest .list { flex: 1; overflow-y: auto; padding: 0 12px 12px; }
+#animtest h4 { margin: 12px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; color: #f0b428; }
+#animtest .clips { display: flex; flex-wrap: wrap; gap: 4px; }
+#animtest button { font: inherit; font-size: 12px; padding: 4px 9px; cursor: pointer; color: #f2efe6; background: #2e333c; border: 1px solid #4a505a; border-radius: 6px; }
+#animtest button:hover { background: #3b414c; }
+#animtest button.active { background: #f0b428; color: #1a1205; border-color: #f0b428; }
+#animtest button:disabled { opacity: 0.4; cursor: default; }
+#animtest .stage { flex: 1; display: flex; flex-direction: column; position: relative; min-width: 0; }
+#animtest .view { flex: 1; min-height: 0; }
+#animtest .view canvas { display: block; }
+#animtest .now { position: absolute; top: 10px; left: 12px; padding: 4px 10px; font-size: 14px; font-weight: 700; background: rgba(0, 0, 0, 0.45); border-radius: 6px; pointer-events: none; }
+#animtest .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 12px; font-size: 12px; border-top: 1px solid #3a3f48; }
+#animtest .bar label { display: flex; align-items: center; gap: 5px; }

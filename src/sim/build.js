@@ -66,6 +66,8 @@ export class Builder {
   constructor(grid, wallet) {
     this.grid = grid;
     this.wallet = wallet;
+    // the grid asks it which tiles are the way into something (a level crossing there: src/sim/grid.js isCrossing)
+    grid.entranceFoot = (tx, ty) => this.isStairFoot(tx, ty);
     this.enclosures = new Map();
     this.buildings = new Map();
     this.nextId = 1;
