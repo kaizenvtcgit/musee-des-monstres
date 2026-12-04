@@ -46,7 +46,7 @@ function local(n) {
     tx, ty, tz, 1,
   ];
 }
-const apply = (m, p) => [
+export const apply = (m, p) => [
   m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
   m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
   m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
@@ -95,7 +95,7 @@ export const fmt = (v) => `[${v.map(r2).join(', ')}]`;
 // ---- reading accessors and animations ----
 const COMP = { 5120: [1, 'Int8'], 5121: [1, 'UInt8'], 5122: [2, 'Int16LE'], 5123: [2, 'UInt16LE'], 5125: [4, 'UInt32LE'], 5126: [4, 'FloatLE'] };
 const NCOMP = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
-function readAccessor({ json, bin }, idx) {
+export function readAccessor({ json, bin }, idx) {
   const a = json.accessors[idx];
   const [size, kind] = COMP[a.componentType];
   const n = NCOMP[a.type];

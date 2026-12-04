@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { Grid } from '../../src/sim/grid.js';
 import { Wallet } from '../../src/sim/wallet.js';
 import { Builder } from '../../src/sim/build.js';
-import { HOLES, SERVICE_SEC, SERVICE_CLIPS } from '../../src/config/minigolf.js';
+import { HOLES, HOLE_BALL_WAYS, SERVICE_SEC, SERVICE_CLIPS } from '../../src/config/minigolf.js';
 import {
-  minigolfLayout, minigolfOf, checkMinigolf, autoMinigolfRot, golfRoute, queueSpot, cashierState, onMinigolf,
+  minigolfLayout, minigolfOf, checkMinigolf, autoMinigolfRot, golfRoute, queueSpot, cashierState, onMinigolf, holdsPutter, golfBall, ballWay,
 } from '../../src/sim/minigolf.js';
 import { createVisitor, updateVisitor, scare } from '../../src/sim/visitors.js';
 import { serializeWorld, deserializeWorld } from '../../src/sim/save.js';
@@ -132,6 +132,8 @@ describe('the mini-golf: its players', () => {
       if (v.state !== 'golf') continue;
       seen.add(v.golf.phase);
       if (v.golf.act) seen.add(v.golf.act);
+      if (holdsPutter(v)) seen.add(`putter:${v.golf.act ?? 'walk'}`);
+      else if (v.golf.phase === 'course' && !seen.has('giveBack')) seen.add('noPutterOnCourse');
       maxH = Math.max(maxH, v.golf.h);
       if (v.golf.phase === 'served') {
         const c = cashierState(b, visitors);
@@ -145,6 +147,8 @@ describe('the mini-golf: its players', () => {
       expect(v.state).toBe('golf');
     }
     for (const k of ['queue', 'served', 'course', 'putt', 'cup', 'giveBack', 'Greeting', 'CashRegister', 'GiveBallAndScorecard', 'GivePutter']) expect(seen.has(k)).toBe(true);
+    for (const k of ['putter:walk', 'putter:putt', 'putter:cup', 'putter:giveBack']) expect(seen.has(k), k).toBe(true);
+    expect(seen.has('noPutterOnCourse')).toBe(false); // (and none once given back: putter:giveBack only for its first half)
     expect(maxH).toBeGreaterThan(1.5); // up the hill of the holes 4 to 6
     expect(s.wallet.money).toBe(money + BALANCE.minigolfTicketPrice);
     expect(v.state).toBe('walking');
@@ -154,6 +158,50 @@ describe('the mini-golf: its players', () => {
     expect(v.golfed).toBe(true);
     updateVisitor(v, ctx, 0.1);
     expect(v.target?.kind).not.toBe('minigolf');
+  });
+
+  it('its ball: put down on the tee at the feet of its golfer, rolled along its lane into the cup, picked up there', () => {
+    const s = setup();
+    const id = s.builder.placeBuilding('minigolf', 10, 10, { rot: 0 }).id;
+    const b = s.builder.buildings.get(id);
+    const visitors = [];
+    const ctx = ctxOf(s, visitors);
+    const v = createVisitor({ tx: 2, ty: 14 });
+    visitors.push(v);
+    const seen = [];
+    let tee = null, last = null, bends = null;
+    for (let i = 0; i < 20000 && !(seen.includes('gone') && v.state !== 'golf'); i++) {
+      updateVisitor(v, ctx, 0.1);
+      if (v.state !== 'golf') continue;
+      const ball = golfBall(v, b);
+      if (v.golf.phase !== 'course' || !v.golf.ball) { if (seen.includes('cup')) seen.push('gone'); expect(ball).toBe(null); continue; }
+      if (v.golf.act === 'putt' && !tee) {
+        tee = ball;
+        expect(Math.hypot(ball.x - v.pos.x, ball.y - v.pos.y) * 2.5).toBeLessThan(0.4);
+        bends = ballWay(b, v.golf.ball.hole).map(() => Infinity);
+        seen.push('tee');
+      }
+      if (ball && tee && Math.hypot(ball.x - tee.x, ball.y - tee.y) > 0.05 && !seen.includes('rolling')) seen.push('rolling');
+      // (round the bends of its lane, not straight at the cup)
+      if (ball && bends && !seen.includes('cup')) ballWay(b, v.golf.ball.hole).forEach((p, k) => { bends[k] = Math.min(bends[k], Math.hypot(ball.x - p.x, ball.y - p.y) * 2.5); });
+      if (v.golf.act === 'cup' && !ball && !seen.includes('cup')) {
+        seen.push('cup');
+        expect(Math.hypot(last.x - v.pos.x, last.y - v.pos.y) * 2.5).toBeLessThan(1); // (picked up where it lay)
+      }
+      last = ball ?? last;
+    }
+    expect(seen.slice(0, 4)).toEqual(['tee', 'rolling', 'cup', 'gone']);
+    for (const d of bends) expect(d).toBeLessThan(0.15); // (sampled every 0.1 s: a few cm between two)
+  });
+
+  it('the ways of its balls: from each tee to its cup, with a bend at least', () => {
+    expect(HOLE_BALL_WAYS).toHaveLength(HOLES.length);
+    HOLE_BALL_WAYS.forEach((way, i) => {
+      const near = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
+      expect(near(way[0], HOLES[i].tee)).toBeLessThan(0.05);
+      expect(near(way.at(-1), HOLES[i].cup)).toBeLessThan(0.01);
+      expect(way.length).toBeGreaterThanOrEqual(3); // (none of the 12 runs straight from its tee to its cup)
+    });
   });
 
   it('one at a time at the window: the second waits behind until the first has its putter', () => {

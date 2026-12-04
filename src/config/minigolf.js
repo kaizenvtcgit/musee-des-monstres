@@ -44,6 +44,23 @@ export const HOLE_12_WAY = [
 ];
 export const HOLE_12_CUP_AT = 9; // index in HOLE_12_WAY
 
+// The way the ball rolls on each hole, from its tee to its cup (scripts/3d/measure-golf-lanes.mjs): on its lane only,
+// round its borders and its obstacles (each bend a point; the length of each way after it).
+export const HOLE_BALL_WAYS = [
+  [{ x: 5.42, y: 0.48, z: -2.35 }, { x: 3.38, y: 0.55, z: -3.45 }, { x: 2.83, y: 0.58, z: -4 }], // 3.1 m
+  [{ x: 2.83, y: 0.73, z: -5.64 }, { x: 4.79, y: 1.17, z: -7.12 }, { x: 5.89, y: 1.26, z: -7.3 }], // 3.56 m
+  [{ x: 7.07, y: 1.33, z: -8.01 }, { x: 7.87, y: 1.32, z: -8.87 }, { x: 7.09, y: 1.54, z: -10.09 }, { x: 6.59, y: 1.61, z: -10.36 }], // 3.19 m
+  [{ x: 5.65, y: 1.71, z: -11.07 }, { x: 4.15, y: 1.68, z: -12.09 }, { x: 4.24, y: 1.57, z: -13.18 }], // 2.91 m
+  [{ x: 5.88, y: 1.84, z: -13.42 }, { x: 6.26, y: 1.85, z: -14.42 }, { x: 8.24, y: 1.88, z: -15.3 }], // 3.24 m
+  [{ x: 9.66, y: 1.82, z: -15.54 }, { x: 10.78, y: 1.8, z: -14.36 }, { x: 12.01, y: 1.56, z: -14.83 }], // 2.94 m
+  [{ x: 13.41, y: 1.35, z: -15.07 }, { x: 14.51, y: 1.01, z: -13.35 }, { x: 15.3, y: 0.88, z: -13.18 }], // 2.85 m
+  [{ x: 16.24, y: 0.88, z: -13.66 }, { x: 17.1, y: 0.83, z: -14.94 }, { x: 18.84, y: 0.67, z: -14.83 }], // 3.28 m
+  [{ x: 20.25, y: 0.6, z: -14.37 }, { x: 21.15, y: 0.48, z: -13.45 }, { x: 20.48, y: 0.47, z: -12.01 }], // 2.87 m
+  [{ x: 20.01, y: 0.36, z: -10.6 }, { x: 21.15, y: 0.32, z: -9.36 }, { x: 21.19, y: 0.29, z: -8 }], // 3.04 m
+  [{ x: 20.48, y: 0.38, z: -6.83 }, { x: 19.94, y: 0.35, z: -5.49 }, { x: 20.84, y: 0.32, z: -4.85 }, { x: 21.19, y: 0.31, z: -4.71 }], // 2.92 m
+  [{ x: 19.78, y: 0.24, z: -3.3 }, { x: 16.92, y: 0.27, z: -2.48 }, { x: 16.25, y: 0.25, z: -2.12 }], // 3.74 m
+];
+
 // From the service window round the chalet's west corner to the first tee; from where the club is given back to
 // the park's path (the chalet's east path, Parc_Repere_Pieton_01, then the front).
 export const TO_FIRST_TEE = [{ x: 5.25, y: 0.3, z: -0.35 }];

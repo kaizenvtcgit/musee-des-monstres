@@ -12,7 +12,7 @@
 // window; the exit's foot (0, 4).
 import { BALANCE } from '../config/balance.js';
 import {
-  GOLF_CENTRE, GOLF_SCALE, GOLF_POINTS, HOLES, HOLE_12_WAY, HOLE_12_CUP_AT, TO_FIRST_TEE, TO_EXIT, SERVICE_SEC, GIVE_BACK_SEC,
+  GOLF_CENTRE, GOLF_SCALE, GOLF_POINTS, HOLES, HOLE_BALL_WAYS, HOLE_12_WAY, HOLE_12_CUP_AT, TO_FIRST_TEE, TO_EXIT, SERVICE_SEC, GIVE_BACK_SEC,
 } from '../config/minigolf.js';
 import { turnOffset, turns } from './facing.js';
 import { walkStraight } from './parking.js';
@@ -24,6 +24,8 @@ const FOOT_IN = { dx: -1, dy: 4 };
 const FOOT_OUT = { dx: 0, dy: 4 };
 // (the visitors' walking speed, src/sim/visitors.js WALK_SPEED: not imported, the two modules import each other)
 const WALK_TILES_PER_SEC = 0.6;
+// the ball: struck this far into its golfer's pause on the tee, in the cup by then; this far down in its cup (m)
+const BALL_STRIKE = 0.45, BALL_IN = 0.95, BALL_SUNK = 0.03;
 const QUEUE_STEP = 0.75; // m between two visitors waiting at the window, one behind the other on the path
 
 // A point of the model (m) in the mini-golf's own tiles (fractional).
@@ -109,12 +111,13 @@ export function golfRoute(b, rng) {
   };
   const pts = TO_FIRST_TEE.map((p) => pt(p));
   HOLES.forEach((hole, i) => {
-    pts.push(pt(hole.tee, { wait: BALANCE.minigolfPuttSec, face: facing(hole.tee, hole.cup), act: 'putt' }));
-    if (i < HOLES.length - 1) pts.push(pt(hole.cup, { wait: BALANCE.minigolfCupSec, act: 'cup' }));
+    // (it plays its ball toward the first bend of the lane, not straight at the cup)
+    pts.push(pt(hole.tee, { wait: BALANCE.minigolfPuttSec, face: facing(hole.tee, HOLE_BALL_WAYS[i][1]), act: 'putt', hole: i }));
+    if (i < HOLES.length - 1) pts.push(pt(hole.cup, { wait: BALANCE.minigolfCupSec, act: 'cup', hole: i }));
   });
   // the last hole: round its pond, by its footbridge and its island, the cup on the way
   HOLE_12_WAY.slice(1).forEach((p, i) => {
-    pts.push(i + 1 === HOLE_12_CUP_AT ? pt(p, { wait: BALANCE.minigolfCupSec, act: 'cup' }) : pt(p));
+    pts.push(i + 1 === HOLE_12_CUP_AT ? pt(p, { wait: BALANCE.minigolfCupSec, act: 'cup', hole: HOLES.length - 1 }) : pt(p));
   });
   const g = GOLF_POINTS.giveBack;
   pts.push(pt(g, { wait: GIVE_BACK_SEC, face: facing(g, GOLF_POINTS.cashier), act: 'giveBack' }, false));
@@ -187,6 +190,7 @@ export function updateGolfer(v, ctx, dt) {
       g.timer -= t;
       budget -= t;
       if (g.timer > 0) return;
+      if (g.act === 'cup') g.ball = null; // (picked up out of its cup)
       g.act = null;
       g.face = null;
       continue;
@@ -210,6 +214,7 @@ export function updateGolfer(v, ctx, dt) {
     budget -= d / WALK_TILES_PER_SEC;
     v.route.shift();
     if (p.wait) Object.assign(g, { timer: p.wait, act: p.act ?? null, face: p.face ?? null });
+    if (p.act === 'putt' && p.hole != null) g.ball = { hole: p.hole };
   }
   if (v.route?.length || g.timer > 0) return;
   // the round is over: out on the path at its exit, happier
@@ -218,6 +223,55 @@ export function updateGolfer(v, ctx, dt) {
   b.playersDone = (b.playersDone ?? 0) + 1;
   Object.assign(v, { state: 'walking', target: null, path: null, route: null, golf: null, golfFrom: undefined, tile: { ...out } });
   v.pos = { x: out.tx, y: out.ty };
+}
+
+// Whether a visitor has its putter in hand (src/render3d/putter3d.js): from the window, all round the course, until
+// halfway through giving it back to the cashier.
+export function holdsPutter(v) {
+  const g = v.state === 'golf' && v.golf;
+  if (!g || g.phase !== 'course') return false;
+  if (g.act === 'giveBack') return g.timer > GIVE_BACK_SEC / 2;
+  return !!v.route?.some((p) => p.act === 'giveBack');
+}
+
+// The way of the ball of `hole` (HOLE_BALL_WAYS) in world tiles: [{ x, y, h (m above the ground) }].
+export function ballWay(b, hole) {
+  const lay = minigolfOf(b);
+  return HOLE_BALL_WAYS[hole].map((p) => ({ ...lay.point(p.x, p.z), h: p.y * GOLF_SCALE }));
+}
+
+// The point `e` (0..1) of the way along a list of points { x, y, h } (x, y in tiles), by its length.
+export function alongWay(way, e) {
+  const lens = way.slice(1).map((p, i) => Math.hypot(p.x - way[i].x, p.y - way[i].y));
+  let d = Math.max(0, Math.min(1, e)) * lens.reduce((t, l) => t + l, 0);
+  for (let i = 0; i < lens.length; i++) {
+    if (d <= lens[i] || i === lens.length - 1) {
+      const u = lens[i] ? Math.min(1, d / lens[i]) : 1, a = way[i], c = way[i + 1];
+      return { x: a.x + (c.x - a.x) * u, y: a.y + (c.y - a.y) * u, h: a.h + (c.h - a.h) * u };
+    }
+    d -= lens[i];
+  }
+  return { ...way[0] };
+}
+
+// Where a golfer's ball is now (src/render3d/putter3d.js): { x, y (world tiles), h (m above the ground), roll (0 put
+// down on the tee .. 1 in the cup), way (the way it rolls: ballWay) }, or null (none in play: before the first tee,
+// picked up out of the cup, after the round). On the tee until its golfer strikes it (BALL_STRIKE of its pause),
+// then rolling along its lane (HOLE_BALL_WAYS), slower and slower, and dropping into the cup; there until it is
+// picked up, halfway through its golfer's pause at the cup.
+export function golfBall(v, b) {
+  const g = v.state === 'golf' && v.golf;
+  const ball = g?.ball;
+  if (!ball || !b || g.phase !== 'course' || !HOLE_BALL_WAYS[ball.hole]) return null;
+  if (g.act === 'cup' && g.timer < BALANCE.minigolfCupSec / 2) return null;
+  const way = ballWay(b, ball.hole);
+  let roll = 1;
+  if (g.act === 'putt') {
+    const k = Math.min(1, Math.max(0, (1 - g.timer / BALANCE.minigolfPuttSec - BALL_STRIKE) / (BALL_IN - BALL_STRIKE)));
+    roll = 1 - (1 - k) * (1 - k);
+  }
+  const at = alongWay(way, roll);
+  return { ...at, h: at.h - (roll >= 1 ? BALL_SUNK : 0), roll, way };
 }
 
 // What the cashier does now (src/render3d/minigolf3d.js): the clip of the service of the visitor at the window and

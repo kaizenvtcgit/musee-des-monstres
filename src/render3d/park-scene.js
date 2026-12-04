@@ -35,7 +35,8 @@ import { buildTrain3d, buildTrack, buildStation, disposeTrack } from './train3d.
 import { buildCurve, stationHeightAt, trackCutCorners, TRACK_CORNER_CUT_M } from '../sim/train-track.js';
 import { buildLabyrinth, dressLabyrinth } from './labyrinth3d.js';
 import { buildMinigolf, cashierPlace, golfPoint, serviceClip, CASHIER_MODEL, CASHIER_HEIGHT } from './minigolf3d.js';
-import { cashierState } from '../sim/minigolf.js';
+import { cashierState, holdsPutter, golfBall, alongWay } from '../sim/minigolf.js';
+import { PUTTER_MODEL, BALL_MODEL, BALL_RADIUS, measureGrips, holdPutter, putterHead } from './putter3d.js';
 import { GOLF_POINTS } from '../config/minigolf.js';
 import { buildVeillee, veilleePoint, tellerPlace, audienceYaw, TELLER_MODEL, SEAT_HIP, SEAT_BACK } from './veillee3d.js';
 import { veilleeView, atVeillee } from '../sim/veillee.js';
@@ -1689,6 +1690,50 @@ export class ParkScene {
       if (it.nurse) dressNurse(e.obj);
       return e;
     }), dt);
+    this.syncGolfGear();
+  }
+
+  // The golfers' putters in their right hand and their balls on the course of each mini-golf (src/sim/minigolf.js
+  // holdsPutter, golfBall; src/render3d/putter3d.js). How each model holds it: measured once on a copy of its own.
+  syncGolfGear() {
+    this.putterP ??= this.model(PUTTER_MODEL).then((m) => (this.putterModel = m.scene)).catch((err) => console.error(err));
+    this.ballP ??= this.model(BALL_MODEL).then((m) => (this.ballModel = m.scene)).catch((err) => console.error(err));
+    this.grips ??= new Map(); // model name -> measureGrips (null while measured, or if it has no right hand)
+    this.golfBalls ??= new Map(); // visitor id -> its ball
+    const balls = new Set();
+    for (const v of this.world.visitors) {
+      const e = this.people.get(v.id);
+      if (e && !e.loading && e.obj) {
+        const want = holdsPutter(v);
+        if (want && !this.grips.has(e.modelName)) {
+          const name = e.modelName;
+          this.grips.set(name, null);
+          this.spawn(name, 1.7).then((copy) => this.grips.set(name, measureGrips(copy))).catch((err) => console.error(err));
+        }
+        holdPutter(e, want, this.grips.get(e.modelName), this.putterModel);
+      }
+      const at = v.state === 'golf' && this.ballModel && golfBall(v, this.world.builder.buildings.get(v.target?.id));
+      if (!at) continue;
+      balls.add(v.id);
+      let ball = this.golfBalls.get(v.id);
+      if (!ball) {
+        ball = this.ballModel.clone(true);
+        this.golfBalls.set(v.id, ball);
+        this.s3.add(ball);
+      }
+      // (put down against its putter's head, where its golfer holds it, and rolled from there along its lane)
+      const head = at.roll < 1 && this.people.get(v.id)?.putter && putterHead(this.people.get(v.id));
+      if (head && at.roll === 0) ball.userData.from = { x: head.x / T, y: head.z / T };
+      const from = at.roll < 1 && ball.userData.from;
+      const p = from ? alongWay([{ ...at.way[0], ...from }, ...at.way.slice(1)], at.roll) : at;
+      ball.position.set(p.x * T, at.h + BALL_RADIUS, p.y * T);
+      if (at.roll >= 1) ball.userData.from = null;
+    }
+    for (const [id, ball] of this.golfBalls) {
+      if (balls.has(id)) continue;
+      this.s3.remove(ball);
+      this.golfBalls.delete(id);
+    }
   }
 
   // The height of a visitor (m), always the same for a given visitor (as syncPeople draws it).
