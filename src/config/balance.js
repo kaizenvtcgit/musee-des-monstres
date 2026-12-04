@@ -126,6 +126,13 @@ export const BALANCE = {
   banquetEatSec: 20,
   banquetBonus: 0.1, // + satisfaction after a meal at a table
   banquetShelter: 10, // standing places under its shelter when it rains
+  // the temperature (src/sim/temperature.js): a hot day from hotFrom °C, a cold one up to coldTo °C
+  hotFrom: 28,
+  coldTo: 12,
+  hotThirst: 0.6, // a hot day: thirsty that much sooner (x its time)
+  coldThirst: 1.4, // a cold day: thirsty that much later
+  coldToilet: 0.8, // a cold day: the toilets that much sooner
+  hotMalaise: 2, // a hot day: feeling faint that much more often
   // the weather (src/sim/weather.js): a shower now and then
   rainEverySec: [240, 480],
   rainSec: [40, 70],

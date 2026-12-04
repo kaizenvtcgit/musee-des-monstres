@@ -3,16 +3,19 @@
 // view darkens and shows the rain (rainAmount).
 //
 // world.weather = { seed (its own random numbers: the park's are not drawn from, so its other draws do not change),
-// next (s before the next shower), left (s of the shower under way, 0: none), len (s of that shower) }. Saved.
+// next (s before the next shower), left (s of the shower under way, 0: none), len (s of that shower), tempSeed,
+// testHeat (src/sim/temperature.js) }. Saved.
 import { BALANCE } from '../config/balance.js';
 import { createRng } from './rng.js';
 
 const between = (rng, [a, b]) => a + (b - a) * rng();
 const RAMP_SEC = 3; // the rain comes and goes that fast (for the view)
+const HELD_SEC = 1e6; // a shower held by the test mode (startRain)
 
 export function newWeather(seed = 1) {
   const rng = createRng(seed);
-  return { seed: rng.getState(), next: between(rng, BALANCE.rainEverySec), left: 0, len: 0 };
+  // (tempSeed: the days' temperatures, src/sim/temperature.js)
+  return { seed: rng.getState(), next: between(rng, BALANCE.rainEverySec), left: 0, len: 0, tempSeed: seed, testHeat: null };
 }
 
 function draw(w, range) {
@@ -27,6 +30,9 @@ export const isRaining = (w) => !!w && w.left > 0;
 
 // `dt` seconds of weather. Emits rainStart / rainEnd. Returns whether it rains.
 export function updateWeather(w, dt, events = []) {
+  // (the test mode, src/sim/testcontrols.js: the rain held on, or no shower)
+  if (w.testRain === 'on' && w.left > 0) w.left = Math.max(w.left, HELD_SEC / 2 + 1);
+  if (w.testRain === 'off' && w.left <= 0) w.next = Math.max(w.next, dt + 1);
   if (w.left > 0) {
     w.left -= dt;
     if (w.left <= 0) {
@@ -51,7 +57,6 @@ export function rainAmount(w) {
 }
 
 // The test mode's button (src/render/ui.js): a shower that lasts until stopRain (a very long one).
-const HELD_SEC = 1e6;
 export function startRain(w) {
   if (w.left > HELD_SEC / 2) return;
   // (one already under way goes on, held; else it starts, coming in over RAMP_SEC)

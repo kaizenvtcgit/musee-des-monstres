@@ -134,11 +134,11 @@ export function updateVisitor(v, ctx, dt) {
   v.age += dt;
   decorationBonus(v, ctx, dt);
   // thirsty, needing the toilets (src/sim/needs.js): less pleased until it has seen to it
-  ensureNeeds(v, ctx.rng);
+  ensureNeeds(v, ctx.rng, ctx.temperature);
   needDrain(v, dt);
   // hurt (src/sim/injury.js): a small injury or feeling faint, now and then; with no first-aid post, it walks on
   ensureInjury(v);
-  updateInjury(v);
+  updateInjury(v, ctx.temperature);
   if (v.hurt && !hurtTarget(v, ctx)) hurtWithNoPost(v);
   else if (v.hurt && (v.state === 'walking' || v.state === 'leaving') && v.target?.kind !== 'firstAid') {
     v.state = 'walking';

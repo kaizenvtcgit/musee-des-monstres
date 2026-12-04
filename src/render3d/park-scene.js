@@ -1917,7 +1917,7 @@ export class ParkScene {
   // sun's direction, for the shadows, stays.)
   daylight() {
     // (a shower darkens the day too: src/sim/weather.js)
-    const dark = Math.max(dayClock(this.world.time).dark, 0.45 * rainAmount(this.world.weather));
+    const dark = Math.max(dayClock(this.world.dayTime).dark, 0.45 * rainAmount(this.world.weather));
     if (this.lastDark !== undefined && Math.abs(dark - this.lastDark) < 0.002) return;
     this.lastDark = dark;
     const mix = (a, b) => a + (b - a) * dark;
@@ -1951,7 +1951,7 @@ export class ParkScene {
     this.veilleeCast ??= new Map(); // clearing id -> { teller, spectre } (each { obj, mixer, actions, current } once loaded)
     this.veilleeSeated ??= new Map(); // visitor id -> { e (once loaded), hipsY }
     const px = this.focus.x, pz = this.focus.z, r = this.viewPeople;
-    const time = this.world.time;
+    const time = this.world.dayTime;
     const seen = new Set();
     const seated = new Map(); // visitor id -> { v, b }
     for (const vg of this.veillees3d ?? []) {
@@ -2109,7 +2109,7 @@ export class ParkScene {
   // evening; the park maps drawn again when the park changes; and the rain itself (src/render3d/rain3d.js).
   syncServices(dt) {
     const w = this.world;
-    const lit = dayClock(w.time).dark;
+    const lit = dayClock(w.dayTime).dark;
     const raining = w.weather?.left > 0;
     let drinking = null;
     const key = parkMapKey(w);

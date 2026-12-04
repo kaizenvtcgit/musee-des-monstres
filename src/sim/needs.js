@@ -7,23 +7,27 @@
 // v.needs = { thirstAt, toiletAt (s of its visit, v.age), drank, relieved }. A visitor of an older saved game has
 // none: it gets them at its next update (ensureNeeds).
 import { BALANCE } from '../config/balance.js';
+import { heatOf } from './temperature.js';
 
 const between = (rng, a, b) => a + (b - a) * rng();
 // s an unmet need may last: then the visitor gives up and leaves the park
 export const NEED_GIVE_UP_SEC = 120;
 
-export function initNeeds(v, rng) {
+// `deg`: the temperature when it comes in (src/sim/temperature.js): a hot day, thirsty sooner; a cold one, thirsty
+// later and the toilets sooner.
+export function initNeeds(v, rng, deg) {
+  const heat = deg == null ? 'mild' : heatOf(deg);
   v.needs = {
-    thirstAt: between(rng, BALANCE.thirstFrom, BALANCE.thirstTo),
-    toiletAt: between(rng, BALANCE.toiletFrom, BALANCE.toiletTo),
+    thirstAt: between(rng, BALANCE.thirstFrom, BALANCE.thirstTo) * (heat === 'hot' ? BALANCE.hotThirst : heat === 'cold' ? BALANCE.coldThirst : 1),
+    toiletAt: between(rng, BALANCE.toiletFrom, BALANCE.toiletTo) * (heat === 'cold' ? BALANCE.coldToilet : 1),
     drank: false,
     relieved: false,
   };
   return v.needs;
 }
 
-export function ensureNeeds(v, rng) {
-  if (!v.needs) initNeeds(v, rng);
+export function ensureNeeds(v, rng, deg) {
+  if (!v.needs) initNeeds(v, rng, deg);
   return v.needs;
 }
 

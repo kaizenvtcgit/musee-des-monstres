@@ -321,7 +321,7 @@ export function updateVeilleeVisitor(v, ctx, dt) {
 
 // The shows of every clearing, `dt` seconds (before the visitors: they answer what it does).
 export function updateVeillees(ctx, dt, events = []) {
-  const clock = dayClock(ctx.time ?? 0);
+  const clock = dayClock(ctx.dayTime ?? ctx.time ?? 0); // (held in test mode: src/sim/testcontrols.js)
   for (const b of ctx.builder.buildings.values()) {
     if (b.type !== 'veillee') continue;
     const s = (b.show ??= newShow());

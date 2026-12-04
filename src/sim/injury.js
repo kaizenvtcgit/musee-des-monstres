@@ -8,6 +8,7 @@
 // v.boboAt: the age at which its small injury comes, or null; v.malaiseDone: whether it may still feel faint. Drawn
 // from its id, not the park's random numbers, so that the park's other draws (and their tests) do not change.
 import { BALANCE } from '../config/balance.js';
+import { heatOf } from './temperature.js';
 
 // a number in [0, 1) from a visitor's id and a salt, always the same
 function hash01(id, salt) {
@@ -28,8 +29,9 @@ export function ensureInjury(v) {
   if (v.boboAt === undefined) initInjury(v);
 }
 
-// Its small injury, or feeling faint, when the time comes (not while already hurt).
-export function updateInjury(v) {
+// Its small injury, or feeling faint, when the time comes (not while already hurt). `deg`: the temperature now
+// (src/sim/temperature.js): a hot day, more feel faint.
+export function updateInjury(v, deg) {
   if (v.hurt) return;
   if (v.boboAt != null && v.age >= v.boboAt) {
     v.boboAt = null;
@@ -39,7 +41,8 @@ export function updateInjury(v) {
   if (!v.malaiseDone && v.age >= BALANCE.malaiseAfter) {
     v.malaiseDone = true;
     // (drawn from its id and its age then: not the same as for its small injury)
-    if (hash01(`${v.id}:${Math.floor(v.age)}`, 3) < BALANCE.malaiseChance) v.hurt = { kind: 'malaise' };
+    const chance = Math.min(1, BALANCE.malaiseChance * (deg != null && heatOf(deg) === 'hot' ? BALANCE.hotMalaise : 1));
+    if (hash01(`${v.id}:${Math.floor(v.age)}`, 3) < chance) v.hurt = { kind: 'malaise' };
   }
 }
 

@@ -15,8 +15,9 @@ import { platformEnclosure, showState, showIssue } from '../sim/feeding.js';
 import { inLabyrinth } from '../sim/labyrinth.js';
 import { onMinigolf } from '../sim/minigolf.js';
 import { atVeillee } from '../sim/veillee.js';
-import { untilEvening, dayClock, switchDayNight } from '../sim/daytime.js';
-import { startRain, stopRain, rainGoingOn } from '../sim/weather.js';
+import { untilEvening } from '../sim/daytime.js';
+import { temperatureOf, heatOf, setTestHeat } from '../sim/temperature.js';
+import { setTestHour, setTestRain, hurtSomeone } from '../sim/testcontrols.js';
 import { eraseGame } from '../save/storage.js';
 import { geometryOf, rideProfile } from '../sim/zipline.js';
 import { SEATS_TOTAL } from '../sim/train-model.js';
@@ -529,24 +530,33 @@ class UI {
 
   // ---- hud ---------------------------------------------------------------
 
-  // The test mode's buttons: the evening or the morning at once, a shower until it is stopped (src/sim/daytime.js,
-  // weather.js).
+  // The test mode's controls (src/sim/testcontrols.js): the hour, the rain, the temperature held as chosen until put
+  // back on auto; a visitor hurt at will.
   onTestControls(e) {
     e.stopPropagation();
     const btn = e.target.closest('button');
     if (!btn) return;
-    const w = this.world;
-    if (btn.dataset.daynight !== undefined) w.time = switchDayNight(w.time);
-    if (btn.dataset.rain !== undefined) (rainGoingOn(w.weather) ? stopRain : startRain)(w.weather);
+    const w = this.world, d = btn.dataset;
+    const pick = (v) => (v === 'auto' ? null : v);
+    if (d.hour !== undefined) setTestHour(w.weather, pick(d.hour));
+    if (d.rain !== undefined) setTestRain(w.weather, pick(d.rain));
+    if (d.heat !== undefined) setTestHeat(w.weather, pick(d.heat));
+    if (d.hurt !== undefined) {
+      const v = hurtSomeone(w, d.hurt);
+      this.hint(t(v ? `test.hurt.done.${d.hurt}` : 'test.hurt.none'), !v);
+    }
     this.refresh();
   }
 
   renderTestControls() {
-    const w = this.world;
-    const night = dayClock(w.time).dark >= 0.5;
-    const rain = rainGoingOn(w.weather);
-    return `<button data-daynight title="${esc(t('test.dayNightHelp'))}">${esc(t(night ? 'test.toDay' : 'test.toNight'))}</button>`
-      + `<button data-rain title="${esc(t('test.rainHelp'))}">${esc(t(rain ? 'test.rainOff' : 'test.rainOn'))}</button>`;
+    const wx = this.world.weather ?? {};
+    const row = (key, now, values) => `<div class="testrow"><span>${esc(t(`test.${key}`))}</span>`
+      + values.map((v) => `<button data-${key}="${v}" class="${(now ?? 'auto') === v ? 'active' : ''}">${esc(t(`test.${key}.${v}`))}</button>`).join('')
+      + '</div>';
+    return row('hour', wx.testHour, ['auto', 'morning', 'noon', 'evening', 'night'])
+      + row('rain', wx.testRain, ['auto', 'on', 'off'])
+      + row('heat', wx.testHeat, ['auto', 'hot', 'mild', 'cold'])
+      + `<div class="testrow"><span>${esc(t('test.hurt'))}</span><button data-hurt="bobo">${esc(t('test.hurt.bobo'))}</button><button data-hurt="malaise">${esc(t('test.hurt.malaise'))}</button></div>`;
   }
 
   onHud(e) {
@@ -582,10 +592,20 @@ class UI {
       <span class="stat" style="${moneyColor}">${esc(t('hud.money', { n: w.wallet.unlimited ? '∞' : fmt(w.wallet.money) }))}</span>
       <span class="stat">${esc(t('hud.visitors', { n: w.visitors.length }))}</span>
       ${w.weather?.left > 0 ? `<span class="stat" title="${esc(t('hud.rainHelp'))}">${esc(t('hud.rain'))}</span>` : ''}
+      ${this.renderTemperature()}
       <span><span class="label">${esc(t('hud.reputation'))}</span><span class="stars">${starText}</span></span>
       <span class="group">${speedBtn(0, '❚❚')}${speedBtn(1, 'x1')}${speedBtn(2, 'x2')}${speedBtn(3, 'x3')}</span>
       <span class="group"><button data-ticket="-5">−</button><span class="stat">${esc(t('hud.ticket', { n: w.ticketPrice }))}</span><button data-ticket="5">+</button></span>
       <span class="group">${this.renderSaveButtons()}</span>`;
+  }
+
+  // The temperature now, its sign by the kind of day, what it does to the visitors in its tooltip (src/sim/temperature.js).
+  renderTemperature() {
+    const w = this.world;
+    if (!w.weather) return '';
+    const deg = temperatureOf(w.weather, w.dayTime);
+    const heat = heatOf(deg);
+    return `<span class="stat" title="${esc(t(`hud.temp.${heat}Help`))}">${esc(t(`hud.temp.${heat}`, { n: deg }))}</span>`;
   }
 
   renderSaveButtons() {
@@ -782,7 +802,7 @@ class UI {
       const b = w.builder.buildings.get(sel.id);
       const phase = b?.show?.phase ?? 'closed';
       const seated = b ? atVeillee(w.visitors, b).filter((v) => v.veil?.phase === 'seated').length : 0;
-      const wait = phase === 'closed' ? ` (${t('veillee.nextEvening', { n: Math.ceil(untilEvening(w.time)) })})` : '';
+      const wait = phase === 'closed' ? ` (${t('veillee.nextEvening', { n: Math.ceil(untilEvening(w.dayTime)) })})` : '';
       return `${close}<h3><img class="portrait" src="${this.view3d?.thingPortrait('veillee') ?? this.img('activity')}">${esc(t('building.veillee'))}</h3>
         <div class="row">${esc(t(`veillee.phase.${phase}`) + wait)}</div>
         <div class="row">${esc(t('veillee.seated', { n: seated, total: b?.show?.seats.length ?? 24 }))}</div>

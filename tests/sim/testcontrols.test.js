@@ -56,3 +56,57 @@ describe('test mode: the rain button', () => {
     expect(isRaining(w)).toBe(true); // (fading out)
   });
 });
+
+import { setTestHour, setTestRain, hurtSomeone, TEST_HOURS } from '../../src/sim/testcontrols.js';
+import { setTestHeat, temperatureOf, heatOf } from '../../src/sim/temperature.js';
+import { createInitialWorld } from '../../src/sim/world.js';
+import { createVisitor } from '../../src/sim/visitors.js';
+
+// the test mode's choices stay as they are set until put back on auto
+describe('test mode: what is chosen does not move', () => {
+  it('the hour stays: night stays night, the park\'s time still runs', () => {
+    const w = createInitialWorld(3);
+    setTestHour(w.weather, 'night');
+    const t0 = w.time;
+    for (let i = 0; i < 3000; i++) w.tick(0.1);
+    expect(w.time).toBeGreaterThan(t0 + 299);
+    expect(dayClock(w.dayTime).dark).toBe(1);
+    expect(dayClock(w.dayTime).u).toBeCloseTo(TEST_HOURS.night, 5);
+    setTestHour(w.weather, 'noon');
+    expect(dayClock(w.dayTime).dark).toBe(0);
+    setTestHour(w.weather, null);
+    expect(w.dayTime).toBe(w.time);
+  });
+
+  it('the rain stays on, or stays off', () => {
+    const w = newWeather(3);
+    setTestRain(w, 'off');
+    for (let i = 0; i < 3000; i++) updateWeather(w, 1);
+    expect(isRaining(w)).toBe(false);
+    setTestRain(w, 'on');
+    for (let i = 0; i < 3000; i++) updateWeather(w, 1);
+    expect(isRaining(w)).toBe(true);
+    setTestRain(w, null);
+    for (let i = 0; i < 5; i++) updateWeather(w, 1);
+    expect(isRaining(w)).toBe(false);
+  });
+
+  it('the temperature stays: hot, mild or cold, day and night', () => {
+    const w = newWeather(3);
+    for (const heat of ['hot', 'mild', 'cold']) {
+      setTestHeat(w, heat);
+      for (let t = 0; t < 3 * BALANCE.dayLengthSec; t += 37) expect(heatOf(temperatureOf(w, t)), heat).toBe(heat);
+    }
+  });
+
+  it('hurts a visitor walking in the park: a small injury or feeling faint', () => {
+    const w = createInitialWorld(3);
+    expect(hurtSomeone(w, 'bobo')).toBe(null);
+    const v = createVisitor(w.entrance);
+    v.state = 'walking';
+    w.visitors.push(v);
+    expect(hurtSomeone(w, 'malaise')).toBe(v);
+    expect(v.hurt).toEqual({ kind: 'malaise' });
+    expect(hurtSomeone(w, 'bobo')).toBe(null);
+  });
+});

@@ -16,6 +16,8 @@ import { updateVeillees } from './veillee.js';
 import { updateToilets } from './toilets.js';
 import { updateFirstAids } from './firstaid.js';
 import { newWeather, updateWeather } from './weather.js';
+import { temperatureOf } from './temperature.js';
+import { dayTimeOf } from './testcontrols.js';
 import { updateRefuges } from './refuge.js';
 import { updateTrains, releaseTrain } from './train.js';
 import { SEATS_TOTAL } from './train-model.js';
@@ -119,6 +121,13 @@ export class World {
     Object.defineProperty(this.ctx, 'trains', { get: () => this.builder.trains });
     Object.defineProperty(this.ctx, 'time', { get: () => this.time }); // (the park's day: src/sim/daytime.js)
     Object.defineProperty(this.ctx, 'raining', { get: () => this.weather.left > 0 }); // (src/sim/weather.js)
+    Object.defineProperty(this.ctx, 'dayTime', { get: () => this.dayTime }); // (the time of day: held in test mode)
+    Object.defineProperty(this.ctx, 'temperature', { get: () => temperatureOf(this.weather, this.dayTime) }); // (°C: src/sim/temperature.js)
+  }
+
+  // The time of day (s, src/sim/daytime.js): the park's time, or the hour the test mode holds (src/sim/testcontrols.js).
+  get dayTime() {
+    return dayTimeOf(this.weather, this.time);
   }
 
   // The car park (src/sim/parking.js): placed at column x0, in front of the entrance; pulled down.
