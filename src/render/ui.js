@@ -17,7 +17,7 @@ const TOOLS = [
   { type: 'demolish', label: 'tool.demolish', icon: null },
 ];
 
-const LOCATION_HABITAT = { volcano: 'lava', lagoon: 'water', crypt: 'dark', ancientForest: 'forest', glacier: 'ice' };
+const LOCATION_HABITAT = { volcano: 'lava', lagoon: 'water', crypt: 'dark', ancientForest: 'forest', glacier: 'ice', enchantedGlade: 'forest' };
 
 const fmt = (n) => Math.floor(n).toLocaleString('fr-FR');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -143,7 +143,7 @@ class UI {
   renderObjectives() {
     const w = this.world;
     return `<h3>${esc(t('objective.title'))}</h3><ul>${OBJECTIVES.map((o) => `
-      <li class="${w.completedObjectives.has(o.id) ? 'done' : ''}">${w.completedObjectives.has(o.id) ? '✔' : '○'} ${esc(t(`objective.${o.id}`))}</li>`).join('')}</ul>`;
+      <li class="${w.completedObjectives.has(o.id) ? 'done' : ''}">${w.completedObjectives.has(o.id) ? '✔' : '○'} ${esc(t(`objective.${o.id}`, { n: Object.keys(SPECIES).length }))}</li>`).join('')}</ul>`;
   }
 
   // ---- panel -------------------------------------------------------------
@@ -310,7 +310,7 @@ class UI {
     if (e.type === 'escape') this.toast(t('event.escape', { name: name(e.speciesId) }), 'error');
     if (e.type === 'eggReady') this.toast(t('event.eggReady'), 'good');
     if (e.type === 'hatched') this.toast(t('event.hatched', { name: name(e.speciesId, e.rare) }), 'good');
-    if (e.type === 'objective') this.toast(t('event.objective', { name: t(`objective.${e.id}`) }), 'good');
+    if (e.type === 'objective') this.toast(t('event.objective', { name: t(`objective.${e.id}`, { n: Object.keys(SPECIES).length }) }), 'good');
     if (e.type === 'laid') this.toast(t('event.laid', { name: name(e.speciesId) }), 'good');
     if (e.type === 'caught') this.toast(t('event.caught', { name: name(e.speciesId) }), 'good');
   }

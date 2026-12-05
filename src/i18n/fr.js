@@ -46,6 +46,7 @@ export const fr = {
   'species.spectre': 'Spectre',
   'species.golem': 'Golem de mousse',
   'species.yeti': 'Yéti',
+  'species.licorne': 'Licorne',
   'monster.rare': '{name} rare',
   'monster.happiness': 'Bonheur : {n} %',
   'monster.hunger': 'Faim : {n} %',
@@ -57,6 +58,7 @@ export const fr = {
   'location.crypt': 'Crypte',
   'location.ancientForest': 'Forêt ancienne',
   'location.glacier': 'Glacier',
+  'location.enchantedGlade': 'Clairière enchantée',
 
   'building.expeditionBase': 'Base d\'expédition',
   'building.hatchery': 'Couveuse',
@@ -100,5 +102,5 @@ export const fr = {
   'objective.species3': 'Posséder 3 espèces',
   'objective.money10000': 'Avoir 10 000 pièces',
   'objective.visitors150': 'Accueillir 150 visiteurs',
-  'objective.allSpecies': 'Posséder les 5 espèces',
+  'objective.allSpecies': 'Posséder les {n} espèces',
 };
