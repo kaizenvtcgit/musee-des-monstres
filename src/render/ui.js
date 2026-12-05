@@ -3,18 +3,46 @@ import { t } from '../i18n/index.js';
 import { BALANCE } from '../config/balance.js';
 import { SPECIES, LOCATIONS, HABITATS } from '../config/species.js';
 import { OBJECTIVES } from '../sim/objectives.js';
-import { resolveMonsterTexture, realKey } from './sprites.js';
+import { resolveMonsterTexture, realKey, buildingImage } from './sprites.js';
+import { DECORATION_VARIANTS } from '../sim/build.js';
 import { capacity, canBreed } from '../sim/breeding.js';
 
-const TOOLS = [
-  { type: 'select', label: 'tool.select', icon: 'visitor-0' },
-  { type: 'path', label: 'tool.path', icon: 'tile-path', price: () => t('tool.perTile', { n: BALANCE.pathCost }) },
-  { type: 'enclosure', label: 'tool.enclosure', icon: 'tile-forest', price: () => t('tool.perTile', { n: BALANCE.enclosureCostPerTile }) },
-  { type: 'decoration', label: 'tool.decoration', icon: 'decoration', price: () => t('tool.price', { n: BALANCE.decorationCost }) },
-  { type: 'snack', label: 'tool.snack', icon: 'snack', price: () => t('tool.price', { n: BALANCE.snackCost }) },
-  { type: 'souvenir', label: 'tool.souvenir', icon: 'souvenir', price: () => t('tool.price', { n: BALANCE.souvenirCost }) },
-  { type: 'keeper', label: 'tool.keeper', icon: 'keeper', price: () => t('tool.price', { n: BALANCE.keeperHireCost }), action: true },
-  { type: 'demolish', label: 'tool.demolish', icon: null },
+// Bottom bar: Sélection | categories | Démolir. A category opens a drawer of cards above the bar.
+// A card either picks a build tool (tool), runs an action (action) or shows a static line.
+// cost: price shown on the card and checked against the money (grey when too expensive).
+const perTile = (n) => ({ cost: n, price: () => t('tool.perTile', { n }) });
+const once = (n) => ({ cost: n, price: () => t('tool.price', { n }) });
+const CATEGORIES = [
+  { id: 'build', icon: { raw: 'tile-path' }, items: () => [
+    { key: 'path', label: t('tool.path'), icon: { raw: 'tile-path' }, tool: { type: 'path' }, ...perTile(BALANCE.pathCost) },
+    ...HABITATS.map((h) => ({
+      key: `enclosure-${h}`, label: t('menu.enclosure', { h: t(`habitat.${h}`) }), icon: { raw: `tile-${h}` },
+      tool: { type: 'enclosure', habitat: h }, ...perTile(BALANCE.enclosureCostPerTile),
+    })),
+  ] },
+  { id: 'decor', icon: { building: ['decoration', 'bush'] }, items: () => DECORATION_VARIANTS.map((v) => ({
+    key: `decoration-${v}`, label: t(`decor.${v}`), icon: { building: ['decoration', v] }, tip: t('menu.comfort'),
+    tool: { type: 'decoration', variant: v }, ...once(BALANCE.decorationCost),
+  })) },
+  { id: 'services', icon: { building: ['bench'] }, items: () => [
+    ['bench', BALANCE.benchCost], ['lamp', BALANCE.lampCost], ['bin', BALANCE.binCost], ['toilets', BALANCE.toiletsCost],
+  ].map(([type, n]) => ({
+    key: type, label: t(`building.${type}`), icon: { building: [type] }, tip: t('menu.comfort'), tool: { type }, ...once(n),
+  })) },
+  { id: 'shops', icon: { building: ['snack'] }, items: () => [
+    { key: 'snack', label: t('tool.snack'), icon: { building: ['snack'] }, tool: { type: 'snack' }, ...once(BALANCE.snackCost) },
+    { key: 'souvenir', label: t('tool.souvenir'), icon: { building: ['souvenir'] }, tool: { type: 'souvenir' }, ...once(BALANCE.souvenirCost) },
+  ] },
+  { id: 'staff', icon: { raw: 'keeper' }, items: (ui) => [
+    { key: 'hire', label: t('menu.hire'), icon: { raw: 'keeper' }, action: 'hire', ...once(BALANCE.keeperHireCost) },
+    { key: 'staffCount', text: t('menu.staffCount', { n: ui.world.keepers.length, s: BALANCE.keeperSalaryPerMin }) },
+  ] },
+  { id: 'monsters', icon: { raw: 'egg' }, items: () => [
+    { key: 'expeditions', label: t('menu.expeditions'), icon: { building: ['expeditionBase'] }, action: 'openBuilding:expeditionBase' },
+    { key: 'hatchery', label: t('building.hatchery'), icon: { building: ['hatchery'] }, action: 'openBuilding:hatchery' },
+    { key: 'bestiary', label: t('menu.bestiary'), icon: { raw: 'egg' }, action: 'bestiary' },
+  ] },
+  { id: 'objectives', icon: { text: '★' }, items: null },
 ];
 
 const LOCATION_HABITAT = { volcano: 'lava', lagoon: 'water', crypt: 'dark', ancientForest: 'forest', glacier: 'ice', enchantedGlade: 'forest' };
@@ -43,10 +71,9 @@ class UI {
     this.root = document.getElementById('ui');
     this.root.innerHTML = `
       <div id="hud" class="card"></div>
-      <div id="objectives" class="card"></div>
       <div id="toasts"></div>
       <div id="panel" class="card"></div>
-      <div id="habitats" class="card"></div>
+      <div id="drawer" class="card"></div>
       <div id="toolbar" class="card"></div>
       <div id="hint" class="card" style="display:none"></div>
       <div id="help" class="card">${esc(t('hud.help'))}</div>`;
@@ -54,8 +81,9 @@ class UI {
     this.el('hud').addEventListener('pointerdown', (e) => this.onHud(e));
     this.el('panel').addEventListener('pointerdown', (e) => this.onPanel(e));
     this.el('toolbar').addEventListener('pointerdown', (e) => this.onToolbar(e));
-    this.el('habitats').addEventListener('pointerdown', (e) => this.onHabitat(e));
-    for (const id of ['hud', 'panel', 'toolbar', 'habitats', 'objectives']) {
+    this.el('drawer').addEventListener('pointerdown', (e) => this.onDrawer(e));
+    this.category = null; // open drawer
+    for (const id of ['hud', 'panel', 'toolbar', 'drawer']) {
       this.el(id).addEventListener('wheel', (e) => e.stopPropagation());
     }
   }
@@ -63,56 +91,152 @@ class UI {
   bindScene(scene) {
     this.scene = scene;
     this.renderToolbar();
-    this.el('habitats').innerHTML = HABITATS.map((h) => `
-      <button data-habitat="${h}"><img src="${this.img(`tile-${h}`)}" width="40"><small>${esc(t(`habitat.${h}`))}</small></button>`).join('');
     this.setTool({ type: 'select' });
     this.refresh(true);
   }
 
   img(rawKey) {
-    const key = realKey(this.scene, rawKey); // prefer the realistic Blender render
+    return this.texImg(realKey(this.scene, rawKey)); // prefer the realistic Blender render
+  }
+
+  // Data URL of a loaded texture (cached: the menus are re-rendered several times a second).
+  texImg(key) {
     if (!this.imgCache.has(key)) this.imgCache.set(key, this.scene.textures.getBase64(key));
     return this.imgCache.get(key);
   }
 
+  // Same, cropped to the visible pixels: the Blender renders have wide transparent margins.
+  iconImg(key) {
+    const ck = `crop:${key}`;
+    if (this.imgCache.has(ck)) return this.imgCache.get(ck);
+    let url = this.texImg(key);
+    const src = this.scene.textures.get(key).getSourceImage();
+    if (src && src.width) {
+      const c = document.createElement('canvas');
+      c.width = src.width;
+      c.height = src.height;
+      const g = c.getContext('2d');
+      g.drawImage(src, 0, 0);
+      const { data } = g.getImageData(0, 0, c.width, c.height);
+      let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+      for (let y = 0; y < c.height; y++) {
+        for (let x = 0; x < c.width; x++) {
+          if (data[(y * c.width + x) * 4 + 3] > 16) {
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+          }
+        }
+      }
+      if (x1 >= x0) {
+        const out = document.createElement('canvas');
+        out.width = x1 - x0 + 1;
+        out.height = y1 - y0 + 1;
+        out.getContext('2d').drawImage(c, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+        url = out.toDataURL();
+      }
+    }
+    this.imgCache.set(ck, url);
+    return url;
+  }
+
   // ---- tools -------------------------------------------------------------
 
+  // Picture of a menu icon: { raw: texture key } | { building: [type, variant] } | { text }.
+  iconHtml(icon, size) {
+    if (icon.text) return `<span class="glyph" style="font-size:${size - 2}px">${esc(icon.text)}</span>`;
+    const key = icon.building ? buildingImage(this.scene, ...icon.building).key : realKey(this.scene, icon.raw);
+    return `<img src="${this.iconImg(key)}" style="max-height:${size}px">`;
+  }
+
   renderToolbar() {
-    this.el('toolbar').innerHTML = TOOLS.map((tool) => `
-      <button data-tool="${tool.type}">
-        ${tool.icon ? `<img src="${this.img(tool.icon)}" height="22">` : '<span style="font-size:20px">✖</span>'}
-        <div>${esc(t(tool.label))}</div>
-        ${tool.price ? `<small>${esc(tool.price())}</small>` : ''}
-      </button>`).join('');
+    const cats = CATEGORIES.map((c) => `
+      <button data-cat="${c.id}" title="${esc(t(`menu.${c.id}`))}">${this.iconHtml(c.icon, 24)}<div>${esc(t(`menu.${c.id}`))}</div></button>`).join('');
+    this.el('toolbar').innerHTML = `
+      <button data-tool="select">${this.iconHtml({ text: '➤' }, 24)}<div>${esc(t('tool.select'))}</div></button>
+      <span class="sep"></span>${cats}<span class="sep"></span>
+      <button data-tool="demolish"><span class="glyph" style="font-size:20px">✖</span><div>${esc(t('tool.demolish'))}</div></button>`;
+  }
+
+  // Key of the drawer card matching the current tool.
+  toolKey(tool) {
+    if (tool.type === 'enclosure') return `enclosure-${tool.habitat}`;
+    if (tool.type === 'decoration') return `decoration-${tool.variant}`;
+    return tool.type;
   }
 
   setTool(tool) {
     this.tool = tool;
     if (this.scene) this.scene.setTool(tool);
-    const active = tool.type === 'enclosure' || tool.type === 'pickHabitat' ? 'enclosure' : tool.type;
-    for (const b of this.el('toolbar').querySelectorAll('button')) b.classList.toggle('active', b.dataset.tool === active);
-    this.el('habitats').classList.toggle('open', tool.type === 'pickHabitat' || tool.type === 'enclosure');
-    for (const b of this.el('habitats').querySelectorAll('button')) b.classList.toggle('active', b.dataset.habitat === tool.habitat);
+    if (tool.type === 'select' || tool.type === 'demolish' || tool.type === 'placeMonster') this.category = null;
+    this.renderDrawer();
     this.hint(tool.type === 'placeMonster' ? t('hatchery.pickEnclosure', { habitat: t(`habitat.${tool.habitat}`).toLowerCase() }) : null);
   }
 
+  openCategory(id) {
+    this.category = this.category === id ? null : id;
+    if (this.tool.type !== 'select' && this.tool.type !== 'placeMonster') {
+      this.tool = { type: 'select' };
+      if (this.scene) this.scene.setTool(this.tool);
+    }
+    this.renderDrawer();
+  }
+
   onToolbar(e) {
-    const btn = e.target.closest('button[data-tool]');
+    const btn = e.target.closest('button');
     if (!btn) return;
-    const type = btn.dataset.tool;
-    if (type === 'keeper') {
+    if (btn.dataset.cat) this.openCategory(btn.dataset.cat);
+    else if (btn.dataset.tool) this.setTool({ type: btn.dataset.tool });
+  }
+
+  renderDrawer() {
+    const toolbar = this.el('toolbar');
+    for (const b of toolbar.querySelectorAll('button')) {
+      const on = b.dataset.cat ? b.dataset.cat === this.category : b.dataset.tool === this.tool.type && !this.category;
+      b.classList.toggle('active', on);
+    }
+    const drawer = this.el('drawer');
+    drawer.classList.toggle('open', !!this.category);
+    if (!this.category || !this.scene) return this.setHtml('drawer', '');
+    const cat = CATEGORIES.find((c) => c.id === this.category);
+    const head = `<h3>${esc(t(`menu.${cat.id}`))}</h3>`;
+    if (!cat.items) return this.setHtml('drawer', `${head}${this.renderObjectives()}`);
+    const money = this.world.wallet.money;
+    const active = this.toolKey(this.tool);
+    const cards = cat.items(this).map((it) => {
+      if (it.text) return `<div class="note">${esc(it.text)}</div>`;
+      const poor = it.cost !== undefined && money < it.cost;
+      const tip = [it.label, it.tip].filter(Boolean).join(' — ');
+      return `<button class="item ${it.tool && this.toolKey(it.tool) === active ? 'active' : ''} ${poor ? 'poor' : ''}"
+        data-item="${it.key}" title="${esc(tip)}">
+        <span class="pic">${this.iconHtml(it.icon, 44)}</span><div>${esc(it.label)}</div>${it.price ? `<small>${esc(it.price())}</small>` : ''}</button>`;
+    }).join('');
+    this.setHtml('drawer', `${head}<div class="items">${cards}</div>`);
+  }
+
+  onDrawer(e) {
+    const btn = e.target.closest('button[data-item]');
+    if (!btn) return;
+    const cat = CATEGORIES.find((c) => c.id === this.category);
+    const it = cat && cat.items && cat.items(this).find((x) => x.key === btn.dataset.item);
+    if (!it) return;
+    if (it.tool) {
+      this.setTool({ ...it.tool });
+      return;
+    }
+    if (it.action === 'hire') {
       const r = this.world.hireKeeper();
       if (r.ok) this.toast(t('event.keeperHired', { n: BALANCE.keeperSalaryPerMin }), 'good');
       else this.error(r.reason);
-      return;
+    } else if (it.action === 'bestiary') {
+      this.select({ kind: 'bestiary' });
+    } else if (it.action.startsWith('openBuilding:')) {
+      const type = it.action.split(':')[1];
+      const b = [...this.world.builder.buildings.values()].find((x) => x.type === type);
+      if (b) this.select({ kind: 'building', id: b.id, type });
     }
-    if (type === 'enclosure') this.setTool({ type: 'pickHabitat' });
-    else this.setTool({ type });
-  }
-
-  onHabitat(e) {
-    const btn = e.target.closest('button[data-habitat]');
-    if (btn) this.setTool({ type: 'enclosure', habitat: btn.dataset.habitat });
+    this.renderDrawer();
   }
 
   // ---- hud ---------------------------------------------------------------
@@ -142,7 +266,7 @@ class UI {
 
   renderObjectives() {
     const w = this.world;
-    return `<h3>${esc(t('objective.title'))}</h3><ul>${OBJECTIVES.map((o) => `
+    return `<ul class="objectives">${OBJECTIVES.map((o) => `
       <li class="${w.completedObjectives.has(o.id) ? 'done' : ''}">${w.completedObjectives.has(o.id) ? '✔' : '○'} ${esc(t(`objective.${o.id}`, { n: Object.keys(SPECIES).length }))}</li>`).join('')}</ul>`;
   }
 
@@ -240,8 +364,27 @@ class UI {
         <div class="list">${stored}</div>`;
     }
 
+    if (sel.kind === 'bestiary') {
+      const count = {};
+      for (const m of w.monsters.values()) count[m.speciesId] = (count[m.speciesId] || 0) + 1;
+      const rows = Object.values(SPECIES).map((sp) => {
+        const loc = Object.values(LOCATIONS).find((l) => l.species.includes(sp.id));
+        const n = count[sp.id] || 0;
+        const key = resolveMonsterTexture(this.scene, { speciesId: sp.id, rare: false }).key;
+        return `<div class="beast ${n ? '' : 'unknown'}"><img src="${this.iconImg(key)}">
+          <div><b>${esc(t(`species.${sp.id}`))}</b>
+          <small>${esc(t('bestiary.where', { h: t(`habitat.${sp.habitat}`), place: loc ? t(`location.${loc.id}`) : '—' }))}</small>
+          <small>${esc(n ? t('bestiary.owned', { n }) : t('bestiary.none'))}</small></div></div>`;
+      }).join('');
+      return `${close}<h3>${esc(t('menu.bestiary'))}</h3>${rows}`;
+    }
+
     if (sel.kind === 'building') {
-      return `${close}<h3><img class="portrait" src="${this.img(sel.type)}">${esc(t(`building.${sel.type}`))}</h3>`;
+      const b = w.builder.buildings.get(sel.id);
+      if (!b) return null;
+      const look = buildingImage(this.scene, b.type, b.variant);
+      const name = b.variant ? t(`decor.${b.variant}`) : t(`building.${b.type}`);
+      return `${close}<h3><img class="portrait" src="${this.iconImg(look.key)}">${esc(name)}</h3>`;
     }
     return null;
   }
@@ -327,7 +470,7 @@ class UI {
     this.lastRefresh = performance.now();
     if (!this.scene) return;
     this.setHtml('hud', this.renderHud());
-    this.setHtml('objectives', this.renderObjectives());
+    if (this.category) this.renderDrawer();
     const panel = this.renderPanel();
     this.el('panel').classList.toggle('open', !!panel);
     if (!panel) this.selection = null;

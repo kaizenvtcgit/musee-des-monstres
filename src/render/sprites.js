@@ -53,6 +53,32 @@ export function hasAnimation(scene, speciesId) {
   return scene.anims.exists(`${speciesId}-walk-d0`) && scene.anims.exists(`${speciesId}-idle-d0`);
 }
 
+// Blender renders of the small buildings ("<type>" or "decoration:<variant>"). Trees are drawn
+// smaller than their 256 x 384 image; every image keeps the tile centre at 5/6 of its height.
+const BUILDING_IMAGES = {
+  'decoration:pottedTree': 'img-bld-decoration',
+  'decoration:bush': 'img-prop-bush',
+  'decoration:flowers': 'img-prop-flowers',
+  'decoration:rock': 'img-prop-rock',
+  'decoration:oak': 'img-prop-oak',
+  'decoration:pine': 'img-prop-pine',
+  bench: 'img-prop-bench',
+  lamp: 'img-prop-lamp',
+  bin: 'img-prop-bin',
+  toilets: 'img-prop-toilets',
+};
+const BUILDING_IMAGE_SCALE = { 'img-prop-oak': 0.36, 'img-prop-pine': 0.36 };
+
+// Image of a building: { key, scale, real }. scale applies to the Blender render (2x size);
+// procedural textures are drawn at scale 1.
+export function buildingImage(scene, type, variant = null) {
+  const key = BUILDING_IMAGES[variant ? `${type}:${variant}` : type];
+  if (key && scene.textures.exists(key)) return { key, scale: BUILDING_IMAGE_SCALE[key] ?? 0.5, real: true };
+  const rk = realKey(scene, type);
+  if (rk !== type) return { key: rk, scale: 0.5, real: true };
+  return { key: scene.textures.exists(type) ? type : 'decoration', scale: 1, real: false };
+}
+
 // The realistic version of a procedural texture key if one was loaded, else the key itself.
 // Buildings are looked up as "bld-<type>".
 export function realKey(scene, key) {

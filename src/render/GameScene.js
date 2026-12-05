@@ -3,7 +3,7 @@ import { tileToScreen, screenToTile } from '../sim/iso.js';
 import { generateTextures } from './textures.js';
 import {
   preloadSprites, resolveMonsterTexture, realKey, directionIndex, DIRECTIONAL_ORIGIN_Y,
-  createAnimations, hasAnimation,
+  createAnimations, hasAnimation, buildingImage,
 } from './sprites.js';
 import { createWanderer, stepWander, findFreeSpot } from './wander.js';
 
@@ -239,21 +239,15 @@ export class GameScene extends Phaser.Scene {
       if (this.buildingSprites.has(b.id)) continue;
       const big = b.x1 > b.x0;
       const center = big ? tileToScreen(b.x0 + 0.5, b.y0 + 0.5) : tileToScreen(b.x0, b.y0);
-      let key = realKey(this, b.type);
-      if (b.type === 'decoration') {
-        // several realistic decorations, picked from the building id so it never changes
-        const variants = ['img-bld-decoration', 'img-prop-bush', 'img-prop-lamp', 'img-prop-bench', 'img-prop-flowers', 'img-prop-rock']
-          .filter((k) => this.textures.exists(k));
-        const n = Number(String(b.id).replace(/\D/g, '')) || 0;
-        if (variants.length) key = variants[n % variants.length];
-      }
+      const look = buildingImage(this, b.type, b.variant);
       let s;
-      if (key !== b.type) {
-        // Blender render: the tile centre sits 16 px (per tile) above the image bottom
-        s = this.add.image(center.x, center.y + (big ? 32 : 16), key).setOrigin(0.5, 1);
-        s.setDisplaySize(big ? 128 : 64, big ? 160 : 96);
+      if (look.real && big) {
+        // Blender render: the tile centre sits 32 px above the image bottom
+        s = this.add.image(center.x, center.y + 32, look.key).setOrigin(0.5, 1).setDisplaySize(128, 160);
+      } else if (look.real) {
+        s = this.add.image(center.x, center.y, look.key).setOrigin(0.5, 5 / 6).setScale(look.scale);
       } else {
-        s = this.add.image(center.x, center.y + (big ? 14 : 8), b.type).setOrigin(0.5, 1);
+        s = this.add.image(center.x, center.y + (big ? 14 : 8), look.key).setOrigin(0.5, 1);
       }
       s.setDepth(tileToScreen(b.x1, b.y1).y);
       this.buildingSprites.set(b.id, s);
@@ -544,9 +538,13 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case 'decoration':
+      case 'bench':
+      case 'lamp':
+      case 'bin':
+      case 'toilets':
       case 'snack':
       case 'souvenir':
-        this.report(b.placeBuilding(this.tool.type, tile.tx, tile.ty));
+        this.report(b.placeBuilding(this.tool.type, tile.tx, tile.ty, { variant: this.tool.variant }));
         break;
       case 'demolish':
         this.report(b.demolish(tile.tx, tile.ty));

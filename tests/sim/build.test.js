@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { Grid } from '../../src/sim/grid.js';
 import { Wallet } from '../../src/sim/wallet.js';
-import { Builder } from '../../src/sim/build.js';
+import { Builder, DECORATION_VARIANTS, COMFORT_TYPES } from '../../src/sim/build.js';
+import { BALANCE } from '../../src/config/balance.js';
 
 function setup(money = 5000) {
   const grid = new Grid(40, 40);
@@ -149,5 +150,32 @@ describe('Builder', () => {
     builder.placePath(4, 2);
     builder.placePath(4, 3);
     expect(builder.accessTiles(r.id)).toEqual([{ tx: 4, ty: 2 }, { tx: 4, ty: 3 }]);
+  });
+});
+
+describe('Decorations and services', () => {
+  it('a decoration keeps the chosen look, the first one by default', () => {
+    const { builder } = setup();
+    const a = builder.placeBuilding('decoration', 2, 2, { variant: 'oak' });
+    const b = builder.placeBuilding('decoration', 3, 2);
+    expect(builder.buildings.get(a.id).variant).toBe('oak');
+    expect(builder.buildings.get(b.id).variant).toBe(DECORATION_VARIANTS[0]);
+  });
+
+  it('refuses an unknown look or building type without spending', () => {
+    const { wallet, builder } = setup();
+    expect(builder.placeBuilding('decoration', 2, 2, { variant: 'castle' })).toEqual({ ok: false, reason: 'unknownBuilding' });
+    expect(builder.placeBuilding('castle', 2, 2)).toEqual({ ok: false, reason: 'unknownBuilding' });
+    expect(wallet.money).toBe(5000);
+  });
+
+  it('services are 1-tile buildings with their own price', () => {
+    const { wallet, builder } = setup();
+    for (const [i, type] of ['bench', 'lamp', 'bin', 'toilets'].entries()) {
+      const before = wallet.money;
+      expect(builder.placeBuilding(type, 5 + i, 5).ok).toBe(true);
+      expect(before - wallet.money).toBe(BALANCE[`${type}Cost`]);
+      expect(COMFORT_TYPES.has(type)).toBe(true);
+    }
   });
 });

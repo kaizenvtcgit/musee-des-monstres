@@ -1,6 +1,7 @@
 import { BALANCE } from '../config/balance.js';
 import { findPath } from './pathfinding.js';
 import { appeal } from './monsters.js';
+import { COMFORT_TYPES } from './build.js';
 
 const WALK_SPEED = 1.5;
 const FLEE_SPEED = 3;
@@ -82,7 +83,7 @@ function updateMood(v) {
 function decorationBonus(v, ctx, dt) {
   const r = BALANCE.decorationRadius;
   for (const b of ctx.builder.buildings.values()) {
-    if (b.type !== 'decoration') continue;
+    if (!COMFORT_TYPES.has(b.type)) continue;
     if (Math.abs(b.x0 - v.pos.x) <= r && Math.abs(b.y0 - v.pos.y) <= r) {
       v.satisfaction = Math.min(1, v.satisfaction + 0.02 * dt);
       return;

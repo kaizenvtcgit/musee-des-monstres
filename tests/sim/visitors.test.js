@@ -130,3 +130,19 @@ describe('visitors', () => {
     expect(['leaving', 'gone']).toContain(v.state);
   });
 });
+
+describe('comfort buildings', () => {
+  it('a nearby service raises satisfaction like a decoration', () => {
+    for (const type of ['decoration', 'toilets']) {
+      const ctx = setup();
+      ctx.builder.placeBuilding(type, 3, 11);
+      const v = createVisitor(ctx.entrance);
+      v.state = 'watching';
+      v.timer = 100;
+      v.pos = { x: 3, y: 10 };
+      const before = v.satisfaction;
+      updateVisitor(v, ctx, 1);
+      expect(v.satisfaction).toBeGreaterThan(before);
+    }
+  });
+});

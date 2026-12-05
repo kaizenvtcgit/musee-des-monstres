@@ -2,11 +2,20 @@ import { BALANCE } from '../config/balance.js';
 
 const BUILDING_DEFS = {
   decoration: { size: 1, price: BALANCE.decorationCost },
+  bench: { size: 1, price: BALANCE.benchCost },
+  lamp: { size: 1, price: BALANCE.lampCost },
+  bin: { size: 1, price: BALANCE.binCost },
+  toilets: { size: 1, price: BALANCE.toiletsCost },
   snack: { size: 1, price: BALANCE.snackCost },
   souvenir: { size: 1, price: BALANCE.souvenirCost },
   expeditionBase: { size: 2, price: 0 },
   hatchery: { size: 2, price: 0 },
 };
+
+// Looks a decoration can take (opts.variant of placeBuilding).
+export const DECORATION_VARIANTS = ['pottedTree', 'bush', 'flowers', 'rock', 'oak', 'pine'];
+// Buildings that make nearby visitors more comfortable (decorations and park services).
+export const COMFORT_TYPES = new Set(['decoration', 'bench', 'lamp', 'bin', 'toilets']);
 
 const fail = (reason) => ({ ok: false, reason });
 
@@ -51,16 +60,23 @@ export class Builder {
     return { ok: true, id };
   }
 
-  // opts.free: no cost (initial world); opts.fixed: cannot be demolished.
+  // opts.free: no cost (initial world); opts.fixed: cannot be demolished;
+  // opts.variant: look of a decoration (DECORATION_VARIANTS, the first one by default).
   placeBuilding(type, tx, ty, opts = {}) {
     const def = BUILDING_DEFS[type];
+    if (!def) return fail('unknownBuilding');
+    let variant = null;
+    if (type === 'decoration') {
+      variant = opts.variant ?? DECORATION_VARIANTS[0];
+      if (!DECORATION_VARIANTS.includes(variant)) return fail('unknownBuilding');
+    }
     const x1 = tx + def.size - 1, y1 = ty + def.size - 1;
     if (!this.grid.inBounds(tx, ty) || !this.grid.inBounds(x1, y1)) return fail('outOfBounds');
     if (!this.#rectFree(tx, ty, x1, y1)) return fail('occupied');
     const price = opts.free ? 0 : def.price;
     if (!this.wallet.spend(price)) return fail('noMoney');
     const id = `${type}${this.nextId++}`;
-    this.buildings.set(id, { id, type, x0: tx, y0: ty, x1, y1, price, fixed: !!opts.fixed });
+    this.buildings.set(id, { id, type, variant, x0: tx, y0: ty, x1, y1, price, fixed: !!opts.fixed });
     this.#fillRect(tx, ty, x1, y1, id);
     return { ok: true, id };
   }
