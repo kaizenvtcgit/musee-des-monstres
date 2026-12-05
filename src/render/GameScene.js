@@ -9,6 +9,21 @@ import { createWanderer, stepWander, findFreeSpot } from './wander.js';
 
 // Footprint of each monster on the ground (tile units), used to keep them from overlapping.
 const MONSTER_RADIUS = { dragonnet: 0.6, kraken: 0.6, spectre: 0.4, golem: 0.45, yeti: 0.45, licorne: 0.65 };
+
+// Shelters drawn in the back corner (x0, y0) of an enclosure holding the species. The Blender
+// render covers a 2x2 tile footprint at scale 0.5 (2x the in-game size); originY puts the
+// footprint centre on the ground point of the image. Monsters walk around it.
+const SHELTERS = {
+  licorne: { key: 'img-prop-shelterLicorne', originY: 199 / 258 },
+};
+// Size by room left for the monsters: big from 3x4 tiles, normal from 8 tiles with a 3-tile
+// side, none below. offset = footprint centre from (x0, y0); radius = obstacle circle (tiles).
+function shelterSize(e) {
+  const w = e.x1 - e.x0 + 1, h = e.y1 - e.y0 + 1;
+  if (Math.min(w, h) >= 3 && Math.max(w, h) >= 4) return { scale: 0.65, offset: 0.8, radius: 1.35 };
+  if (e.area >= 8 && Math.max(w, h) >= 3) return { scale: 0.5, offset: 0.5, radius: 1.05 };
+  return null;
+}
 import { capacity } from '../sim/breeding.js';
 
 const GROUND_DEPTH = -1e6;
@@ -47,6 +62,7 @@ export class GameScene extends Phaser.Scene {
     this.fenceSprites = [];
     this.ghost = this.add.graphics().setDepth(GHOST_DEPTH);
     this.buildingSprites = new Map();
+    this.shelterSprites = new Map(); // enclosure id -> image
     this.entitySprites = new Map(); // id -> { sprite, bubble, kind }
     this.lastGridVersion = -1;
     this.createSurroundings();
@@ -147,6 +163,7 @@ export class GameScene extends Phaser.Scene {
       this.lastGridVersion = this.world.grid.version;
       this.redrawGround();
     }
+    this.syncShelters();
     this.syncEntities(time, Math.min(delta / 1000, 0.1) * this.world.speed);
     this.moveCameraWithKeys(delta);
     this.ui.update();
@@ -249,6 +266,37 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  // The shelter of an enclosure ({ key, originY, radius, x, y } in tile units), or null.
+  shelterOf(e) {
+    const def = e && SHELTERS[e.speciesId];
+    const size = def && shelterSize(e);
+    if (!size || !this.textures.exists(def.key)) return null;
+    return { ...def, ...size, x: e.x0 + size.offset, y: e.y0 + size.offset };
+  }
+
+  syncShelters() {
+    const alive = new Set();
+    for (const e of this.world.builder.enclosures.values()) {
+      const sh = this.shelterOf(e);
+      if (!sh) continue;
+      alive.add(e.id);
+      let img = this.shelterSprites.get(e.id);
+      const p = tileToScreen(sh.x, sh.y);
+      if (img && img.texture.key !== sh.key) { img.destroy(); img = null; }
+      if (!img) {
+        img = this.add.image(p.x, p.y, sh.key).setOrigin(0.5, sh.originY);
+        this.shelterSprites.set(e.id, img);
+      }
+      img.setPosition(p.x, p.y).setScale(sh.scale).setDepth(p.y);
+    }
+    for (const [id, img] of this.shelterSprites) {
+      if (!alive.has(id)) {
+        img.destroy();
+        this.shelterSprites.delete(id);
+      }
+    }
+  }
+
   // Visual-only stroll of an enclosed monster (src/render/wander.js): walk to a free spot,
   // rest, repeat, never through another monster of the same enclosure. Returns the drawn position.
   wanderInEnclosure(m, entry, e, dt) {
@@ -260,6 +308,8 @@ export class GameScene extends Phaser.Scene {
       const o = this.entitySprites.get(id);
       if (o && o.w && o.wEnc === e.id) others.push(o.w);
     }
+    const sh = this.shelterOf(e);
+    if (sh) others.push({ x: sh.x, y: sh.y, r: sh.radius });
     if (!entry.w || entry.wEnc !== e.id) {
       entry.wEnc = e.id;
       entry.w = createWanderer(findFreeSpot(bounds, others, r, Math.random), r);
