@@ -1,0 +1,1162 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Instructeur de tyrolienne</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Archivo:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work tool for checking a game character and staging his scenes
+   IDEA a motion-capture studio: the character alone on a lit disc, or on set (the game's zipline), a scene played as numbered shots
+   PICTURE the live 3D view: the character playing a take, or the zipline scene playing its shots
+   COLOUR studio graphite ground (light: pale studio grey), white ink, signal orange for what is playing
+   TYPE Archivo wide 800 for the name + Archivo
+   LAYOUT laptop: stage fills the left, panel 320px on the right; phone: stage 56svh on top, panel below */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#16171a);--stage:light-dark(#dfe1e4,#1d1f23);--panel:light-dark(#ffffff,#212328);--ink:light-dark(#141518,#f2f2f3);--mute:light-dark(#5b5f67,#a3a7ae);--line:light-dark(#d2d5da,#34373e);--soft:light-dark(#f1f2f4,#2a2d33);--accent:#ff5a1f;--accent-ink:#fff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Archivo,system-ui,sans-serif;overflow:hidden}
+[hidden]{display:none!important}
+.app{height:100%;display:grid;grid-template-columns:minmax(0,1fr) 340px}
+.stage{position:relative;background:radial-gradient(120% 80% at 50% 30%,var(--stage),var(--bg))}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.load{position:absolute;inset:0;display:grid;place-content:center;gap:10px;text-align:center;color:var(--mute)}
+.load b{display:block;width:220px;height:4px;background:var(--line);border-radius:2px;overflow:hidden}
+.load i{display:block;height:100%;width:0;background:var(--accent)}
+.hud{position:absolute;left:max(16px,env(safe-area-inset-left,0px));bottom:16px;right:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;pointer-events:none}
+.hud>*{pointer-events:auto}
+.chip{background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;color:var(--mute)}
+.caption{position:absolute;top:16px;left:max(16px,env(safe-area-inset-left,0px));right:16px;display:flex;justify-content:flex-start;pointer-events:none}
+.caption span{background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:14px;max-width:520px}
+.side{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:auto;padding:20px max(16px,env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) 20px;gap:18px}
+h1{font:800 26px/1.05 Archivo,system-ui,sans-serif;font-stretch:112%;letter-spacing:-.02em;margin:0}
+.sub{color:var(--mute);font-size:13px;margin-top:6px}
+h2{font-size:13px;font-weight:600;color:var(--mute);margin:0 0 8px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px}
+.tabs button{font:inherit;font-size:14px;min-height:38px;border:0;border-radius:7px;background:transparent;color:var(--mute);cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.takes{display:grid;gap:6px}
+.take{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.take:hover{border-color:var(--mute)}
+.take:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.take .n,.take .d{font-variant-numeric:tabular-nums;color:var(--mute);font-size:13px;white-space:nowrap}
+.take[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.take[aria-pressed=true] .n,.take[aria-pressed=true] .d,.take[aria-pressed=true] .x{color:var(--accent-ink)}
+.take .t{overflow-wrap:anywhere}
+.take .x{display:block;font-size:13px;color:var(--mute);margin-top:2px}
+.tag{display:inline-block;font-size:12px;border:1px solid currentColor;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px}
+.transport{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center}
+.play{width:44px;height:44px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);cursor:pointer;display:grid;place-items:center}
+.time{font-variant-numeric:tabular-nums;font-size:13px;color:var(--mute);white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--accent);height:28px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row label{display:flex;gap:6px;align-items:center;min-height:36px;padding:0 10px;border:1px solid var(--line);border-radius:999px;font-size:14px;cursor:pointer}
+select,.btn{font:inherit;font-size:14px;min-height:36px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer}
+.btn.main{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.field{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.field select{width:100%}
+.drop{border:1.5px dashed var(--line);border-radius:12px;padding:14px;color:var(--mute);font-size:14px;text-align:center}
+.drop.on{border-color:var(--accent);color:var(--ink)}
+.drop .btn{margin-top:8px}
+.msg{font-size:13px;color:var(--mute);min-height:1em}
+@media(max-width:700px){body{overflow:auto}.app{height:auto;grid-template-columns:minmax(0,1fr)}.stage{height:56svh;min-height:320px}.side{border-left:0;border-top:1px solid var(--line);overflow:visible}}
+</style>
+
+<div class="app">
+  <div class="stage" id="stage">
+    <div class="load" id="load"><span id="loadTxt">Chargement…</span><b><i id="bar"></i></b></div>
+    <div class="caption" id="caption" hidden><span id="captionTxt"></span></div>
+    <div class="hud"><span class="chip" id="hint">Glisser pour tourner, pincer ou molette pour zoomer</span></div>
+  </div>
+  <aside class="side">
+    <div>
+      <h1>Instructeur de tyrolienne</h1>
+      <div class="sub" id="stats">Personnage Mixamo</div>
+    </div>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabSolo" aria-selected="true">Personnage</button>
+      <button role="tab" id="tabScene" aria-selected="false">Scène tyrolienne</button>
+    </div>
+
+    <section id="solo">
+      <h2>Animations</h2>
+      <div class="takes" id="takes"></div>
+    </section>
+
+    <section id="scene" hidden>
+      <h2>Étapes, avec la visiteuse du jeu</h2>
+      <div class="takes" id="steps"></div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn main" id="all">Tout jouer</button>
+        <button class="btn" id="stop">Remettre au début</button>
+      </div>
+      <div class="field" style="margin-top:12px">
+        <label for="harnessClip">Geste de l'instructeur pour le baudrier</label>
+        <select id="harnessClip"></select>
+      </div>
+    </section>
+
+    <div>
+      <h2>Lecture</h2>
+      <div class="transport">
+        <button class="play" id="play" aria-label="Pause"><svg width="16" height="16" viewBox="0 0 16 16" id="playIco"><rect x="3" y="2" width="3.5" height="12" fill="currentColor"/><rect x="9.5" y="2" width="3.5" height="12" fill="currentColor"/></svg></button>
+        <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Position dans l'animation">
+        <span class="time" id="time">0,00 s</span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <select id="speed" aria-label="Vitesse"><option value="0.25">× 0,25</option><option value="0.5">× 0,5</option><option value="1" selected>× 1</option><option value="1.5">× 1,5</option><option value="2">× 2</option></select>
+        <span class="row" id="soloOpts">
+          <label><input type="checkbox" id="loop" checked> Boucle</label>
+          <label><input type="checkbox" id="blend" checked> Transition</label>
+          <label><input type="checkbox" id="inplace" checked> Sur place</label>
+        </span>
+      </div>
+    </div>
+    <div>
+      <h2>Affichage</h2>
+      <div class="row" id="soloView">
+        <label><input type="checkbox" id="bones"> Squelette</label>
+        <label><input type="checkbox" id="grid" checked> Sol</label>
+        <label><input type="checkbox" id="spin"> Tourner</label>
+        <button class="btn" id="reset">Recentrer</button>
+      </div>
+      <div class="row" id="sceneView" hidden>
+        <button class="btn" id="camTop">Plateforme</button>
+        <button class="btn" id="camWide">Vue d'ensemble</button>
+        <button class="btn" id="camLand">Arrivée</button>
+        <label><input type="checkbox" id="follow" checked> Suivre la cliente</label>
+      </div>
+    </div>
+    <div class="drop" id="drop">
+      Glisse ici d'autres animations Mixamo (.fbx) pour l'instructeur : elles s'ajoutent à la liste et au choix du geste du baudrier.
+      <div><label class="btn" style="display:inline-flex;align-items:center">Choisir des fichiers<input type="file" id="file" accept=".fbx" multiple hidden></label></div>
+      <div class="msg" id="msg"></div>
+    </div>
+  </aside>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+{
+const $ = (id) => document.getElementById(id);
+const stage = $('stage');
+const fmt = (s) => s.toFixed(2).replace('.', ',') + ' s';
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+// ---------- renderer, camera, the two sets ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+stage.prepend(renderer.domElement);
+const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 2000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+let moved = false;
+controls.addEventListener('start', () => { moved = true; });
+
+// the studio: the instructor alone on a disc (metres)
+const studio = new THREE.Scene();
+studio.add(new THREE.HemisphereLight(0xffffff, 0x444450, 1.6));
+const key = new THREE.DirectionalLight(0xffffff, 2.4);
+key.position.set(1.5, 3, 2.2);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -2, right: 2, top: 3, bottom: -0.5, near: 0.1, far: 9 });
+studio.add(key);
+const rim = new THREE.DirectionalLight(0xffd2b8, 1.1);
+rim.position.set(-2, 1.8, -2.5);
+studio.add(rim);
+const disc = new THREE.Mesh(new THREE.CircleGeometry(1.1, 96), new THREE.ShadowMaterial({ opacity: 0.28 }));
+disc.rotation.x = -Math.PI / 2;
+disc.receiveShadow = true;
+studio.add(disc);
+const grid = new THREE.GridHelper(4, 20, 0x888888, 0x888888);
+grid.material.transparent = true;
+grid.material.opacity = 0.22;
+studio.add(grid);
+
+// the set: the game's zipline, as its model has it (tower at x -12, 20 m of cable to the landing at x +11.9)
+const set = new THREE.Scene();
+set.background = new THREE.Color(0xbfd4e6);
+set.fog = new THREE.Fog(0xbfd4e6, 40, 120);
+set.add(new THREE.HemisphereLight(0xdfeeff, 0x5a6a3a, 1.3));
+const sun = new THREE.DirectionalLight(0xfff1dd, 2.6);
+sun.position.set(-6, 22, 12);
+sun.target.position.set(0, 4, 0);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 14, bottom: -12, near: 1, far: 60 });
+sun.shadow.bias = -0.0005;
+set.add(sun, sun.target);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(120, 64), new THREE.MeshStandardMaterial({ color: 0x6f8f4e, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.21;
+ground.receiveShadow = true;
+set.add(ground);
+
+let current = studio;
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  if (ready && !moved) (mode === 'solo' ? frameSolo() : camTop());
+}
+let ready = false, mode = 'solo';
+const ro = new ResizeObserver(resize);
+ro.observe(stage);
+
+// ---------- loading the three models (each a .glb in base64 in a .json) ----------
+// (in the repository: the game's own models, src/assets/3d)
+const A = '../../src/assets/3d/';
+const FILES = [[A + 'instructeur-tyrolienne.glb.json', 6.7e6], [A + 'zipline.glb.json', 4.36e6], [A + 'visiteuse.glb.json', 10.29e6], [A + 'baudrier.glb.json', 2.6e6]];
+const got = FILES.map(() => 0);
+const total = FILES.reduce((a, f) => a + f[1], 0);
+async function fetchGlb(i) {
+  const r = await fetch(FILES[i][0]);
+  if (!r.ok) throw new Error(`${FILES[i][0]} : ${r.status}`);
+  const reader = r.body.getReader(), parts = [];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    got[i] += value.length;
+    const sum = got.reduce((a, b) => a + b, 0);
+    $('bar').style.width = Math.min(100, 100 * sum / total) + '%';
+    $('loadTxt').textContent = `Chargement de l'instructeur, de la tyrolienne, de la visiteuse et du baudrier… ${(sum / 1e6).toFixed(1).replace('.', ',')} Mo`;
+  }
+  const text = new TextDecoder().decode(await new Blob(parts).arrayBuffer());
+  const bin = Uint8Array.from(atob(JSON.parse(text).glb), (c) => c.charCodeAt(0));
+  return new GLTFLoader().parseAsync(bin.buffer, '');
+}
+
+// ---------- actors: a model, its mixer, its clips by name ----------
+function actor(g) {
+  const obj = g.scene;
+  obj.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; } });
+  const mixer = new THREE.AnimationMixer(obj);
+  const clips = new Map(g.animations.map((c) => [c.name, c]));
+  const a = { obj, mixer, clips, action: null, bone: (n) => obj.getObjectByName('mixamorig' + n) };
+  // play a clip (crossfaded); once: held at its end, resolves when done (in the set's time)
+  a.play = (name, { once = false, fade = 0.35 } = {}) => {
+    const clip = clips.get(name);
+    if (!clip) return wait(0);
+    const next = mixer.clipAction(clip);
+    next.reset();
+    next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+    next.clampWhenFinished = true;
+    next.enabled = true;
+    next.setEffectiveWeight(1);
+    next.play();
+    if (a.action && a.action !== next) {
+      if (fade > 0) a.action.crossFadeTo(next, fade, false); else a.action.stop();
+    }
+    a.action = next;
+    return wait(clip.duration);
+  };
+  a.snap = (name) => { // straight to a pose, no fade (jumping to a step)
+    mixer.stopAllAction();
+    a.action = null;
+    a.play(name, { fade: 0 });
+    mixer.update(0);
+  };
+  return a;
+}
+// feet on the floor for a Mixamo rig: (its lowest point) in metres; scaled to `height` m when given
+function standUp(a, height) {
+  a.obj.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(a.obj, true);
+  if (height) {
+    const k = height / (box.max.y - box.min.y);
+    a.obj.scale.multiplyScalar(k);
+    a.obj.updateMatrixWorld(true);
+    box.setFromObject(a.obj, true);
+  }
+  a.base = new THREE.Group();
+  a.base.add(a.obj);
+  a.obj.position.y -= box.min.y;
+  return a.base;
+}
+
+// ---------- the scene's time: paused or sped up, waits and moves in it ----------
+let simSpeed = 1, paused = false;
+const timers = [];
+let token = 0;
+function wait(sec) {
+  const my = token;
+  const p = new Promise((res, rej) => timers.push({ left: sec, res: () => (my === token ? res() : rej(new Error('stopped'))) }));
+  p.catch(() => {}); // (a stopped scene: those not awaited just end)
+  return p;
+}
+function tick(dt) {
+  for (let i = timers.length - 1; i >= 0; i--) {
+    timers[i].left -= dt;
+    if (timers[i].left <= 0) { const t = timers.splice(i, 1)[0]; t.res(); }
+  }
+  for (let i = tweens.length - 1; i >= 0; i--) {
+    const t = tweens[i];
+    t.t = Math.min(1, t.t + dt / t.dur);
+    t.fn(t.ease ? t.t * t.t * (3 - 2 * t.t) : t.t);
+    if (t.t >= 1) tweens.splice(i, 1);
+  }
+}
+const tweens = [];
+function tween(dur, fn, ease = true) {
+  tweens.push({ t: 0, dur, fn, ease });
+  return wait(dur);
+}
+function cancelAll() {
+  token++;
+  for (const t of timers.splice(0)) t.res();
+  tweens.length = 0;
+}
+
+// a person walking from where it is to (x, z) on the floor at y, turned that way
+async function walkTo(a, walk, x, z, speed = 1.1) {
+  const p0 = a.base.position.clone(), p1 = V(x, p0.y, z);
+  const d = p0.distanceTo(p1);
+  if (d < 0.02) return;
+  await turnTo(a, x, z, 0.3);
+  a.play(walk);
+  await tween(d / speed, (k) => a.base.position.lerpVectors(p0, p1, k), false);
+}
+function yawTo(a, x, z) { return Math.atan2(x - a.base.position.x, z - a.base.position.z); }
+function turnTo(a, x, z, dur = 0.5) {
+  const y0 = a.base.rotation.y;
+  let y1 = yawTo(a, x, z);
+  while (y1 - y0 > Math.PI) y1 -= 2 * Math.PI;
+  while (y1 - y0 < -Math.PI) y1 += 2 * Math.PI;
+  return tween(dur, (k) => { a.base.rotation.y = y0 + (y1 - y0) * k; });
+}
+
+// ---------- the solo mode (the instructor on his disc) ----------
+let inst, instClips = [], chosen = null, height = 1.8;
+const still = new Map();
+function inPlace(clip) {
+  if (!$('inplace').checked) return clip;
+  if (!still.has(clip)) {
+    const c = clip.clone();
+    for (const t of c.tracks) {
+      if (!/Hips\.position$/.test(t.name)) continue;
+      const v = t.values, x0 = v[0], z0 = v[2];
+      for (let i = 0; i < v.length; i += 3) { v[i] = x0; v[i + 2] = z0; }
+    }
+    still.set(clip, c);
+  }
+  return still.get(clip);
+}
+function frameSolo() {
+  const fit = Math.max(1, 1.15 / camera.aspect);
+  camera.position.set(height * 0.55 * fit, height * 0.62, height * 2.3 * fit);
+  controls.target.set(0, height * 0.5, 0);
+  controls.update();
+}
+function renderTakes() {
+  $('takes').innerHTML = instClips.map((c, i) => `<button class="take" data-i="${i}" aria-pressed="${c === chosen}"><span class="n">${String(i + 1).padStart(2, '0')}</span><span class="t"></span><span class="d">${fmt(c.duration)}</span></button>`).join('');
+  $('takes').querySelectorAll('.take').forEach((b) => { b.querySelector('.t').textContent = instClips[b.dataset.i].name.replace(/_/g, ' '); });
+  const sel = $('harnessClip'), was = sel.value;
+  sel.innerHTML = '<option value="">Accroupi, il le monte à sa taille</option>' + instClips.map(() => '<option></option>').join('');
+  [...sel.options].slice(1).forEach((o, i) => { o.value = instClips[i].name; o.textContent = instClips[i].name.replace(/_/g, ' '); });
+  sel.value = instClips.some((c) => c.name === was) ? was : '';
+}
+$('takes').addEventListener('click', (e) => {
+  const b = e.target.closest('.take');
+  if (b) playSolo(instClips[b.dataset.i]);
+});
+function playSolo(clip) {
+  chosen = clip;
+  const next = inst.mixer.clipAction(inPlace(clip));
+  next.reset();
+  next.setLoop($('loop').checked ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+  next.clampWhenFinished = true;
+  next.enabled = true;
+  next.setEffectiveWeight(1);
+  next.play();
+  if (inst.action && inst.action !== next) {
+    if ($('blend').checked) inst.action.crossFadeTo(next, 0.35, false); else inst.action.stop();
+  }
+  inst.action = next;
+  setPaused(false);
+  renderTakes();
+}
+
+// ---------- the zipline set ----------
+let zip, vis, trolley, rodTip, lanyard, belt, aim = null, aimW = 0;
+const FLOOR = 7.23; // the tower's top floor (m), measured in its model
+const ANCHOR = V(-10, 8.95, 0), END = V(10, 3.48, 0); // Ancrage_Depart, Ancrage_Arrivee
+const LANDING = V(10.75, 1.77, 0); // Debarquement
+// where she lets go of the trolley, at the end of the cable: a short piece of deck at the landing's height (1.77 m),
+// out in front of the landing platform, centred on the cable, without posts (her feet, hanging lower, are lifted over it)
+const DROP = V(9.05, LANDING.y, 0);
+const CATCH = { x0: 8.25, x1: 9.95, half: 0.8, top: LANDING.y };
+const legs = { up: 0 }; // her knees drawn up while she rides in over that deck (0..1)
+const S0 = 0.25, S1 = 19.6; // where the trolley waits by the tower, and stops at the landing (m along x)
+const slope = (ANCHOR.y - END.y) / (END.x - ANCHOR.x);
+const PITCH = Math.atan(slope);
+function placeTrolley(s) {
+  trolley.position.set(ANCHOR.x + s, ANCHOR.y - s * slope - 0.16, 0);
+}
+const SPOT = { instructor: V(-10.8, FLOOR, -0.95), visitorIn: V(-13.1, FLOOR, 0.5), visitor: V(-11.5, FLOOR, 0.25), edge: V(-10.35, FLOOR, 0) };
+// the landing platform (Plateforme_Arrivee, floor at y 1.77): the second instructor waits there, out of her way
+const SPOT2 = { wait: V(12.1, LANDING.y, -0.85), out: V(12.9, LANDING.y, 0.6) };
+let inst2, carried; // the second instructor, and the harness in his hand once off her
+
+// the visitor's harness (baudrier): the user's model (baudrier.glb.json: waist belt, two leg loops, buckles, central ring
+// and carabiner; opened and closed by its own clips, Ouverture/Fermeture_Baudrier, Baudrier_Reste_Ouvert/Ferme).
+// Fitted to her body, measured standing: the belt round her waist on her hips' bone, each leg loop round its thigh
+// on that leg's bone (so they follow her legs). show(k): 0 hidden, then from her feet (k small) up to on (k = 1).
+const HARNESS = { waistY: 0.324, waistHalf: [0.20, 0.13], leg: { D: [-0.108, 0.093, 0], G: [0.108, 0.093, 0] }, legR: 0.105 };
+function makeBelt(v, gh) {
+  const root = gh.scene;
+  root.updateMatrixWorld(true);
+  // her body standing (Idle, first frame), in her own frame (she faces +z)
+  v.snap('Idle');
+  v.base.updateMatrixWorld(true);
+  const toHer = v.base.matrixWorld.clone().invert();
+  const pts = [];
+  v.obj.traverse((m) => {
+    if (!m.isSkinnedMesh) return;
+    m.skeleton.update();
+    const n = m.geometry.attributes.position.count, step = Math.max(1, Math.floor(n / 30000)), p = V(0, 0, 0);
+    for (let i = 0; i < n; i += step) { m.getVertexPosition(i, p); pts.push(p.applyMatrix4(m.matrixWorld).applyMatrix4(toHer).clone()); }
+  });
+  const at = (name) => v.bone(name).getWorldPosition(V(0, 0, 0)).applyMatrix4(toHer);
+  const hips = at('Hips'), legs = { D: at('RightUpLeg'), G: at('LeftUpLeg') };
+  const band = (y0, y1, keep) => {
+    const r = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, n: 0 };
+    for (const p of pts) if (p.y >= y0 && p.y <= y1 && keep(p)) { r.x0 = Math.min(r.x0, p.x); r.x1 = Math.max(r.x1, p.x); r.z0 = Math.min(r.z0, p.z); r.z1 = Math.max(r.z1, p.z); r.n++; }
+    return r;
+  };
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  // the waist: just above her hips' joint; its depth through her middle, its width across it (her arms kept out)
+  const wy = hips.y + 0.05;
+  const mid = band(wy - 0.03, wy + 0.03, (p) => Math.abs(p.x - hips.x) < 0.04);
+  const cz = mid.n ? (mid.z0 + mid.z1) / 2 : hips.z;
+  const across = band(wy - 0.03, wy + 0.03, (p) => Math.abs(p.z - cz) < 0.04 && Math.abs(p.x - hips.x) < 0.2);
+  const halfD = mid.n ? clamp((mid.z1 - mid.z0) / 2, 0.08, 0.16) : 0.11;
+  const halfW = across.n ? clamp(Math.max(across.x1 - hips.x, hips.x - across.x0), 0.12, 0.2) : 0.15;
+  const waist = new THREE.Matrix4().makeTranslation(hips.x, wy, cz)
+    .multiply(new THREE.Matrix4().makeScale((halfW + 0.012) / HARNESS.waistHalf[0], ((halfW + halfD) / 2 + 0.012) / ((HARNESS.waistHalf[0] + HARNESS.waistHalf[1]) / 2), (halfD + 0.012) / HARNESS.waistHalf[1]))
+    .multiply(new THREE.Matrix4().makeTranslation(0, -HARNESS.waistY, 0));
+  // each thigh: a little below the top of its leg
+  const legM = {};
+  for (const side of ['D', 'G']) {
+    const L = legs[side], y = L.y - 0.14;
+    const t = band(y - 0.03, y + 0.03, (p) => Math.abs(p.x - L.x) < 0.11 && Math.sign(p.x - hips.x) === Math.sign(L.x - hips.x));
+    const c = t.n ? V((t.x0 + t.x1) / 2, y, (t.z0 + t.z1) / 2) : V(L.x, y, L.z);
+    const r = t.n ? clamp(Math.max(t.x1 - t.x0, t.z1 - t.z0) / 2, 0.06, 0.12) : 0.085;
+    const k = (r + 0.008) / HARNESS.legR, h = HARNESS.leg[side];
+    legM[side] = new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).multiply(new THREE.Matrix4().makeScale(k, k, k)).multiply(new THREE.Matrix4().makeTranslation(-h[0], -h[1], -h[2]));
+  }
+  // the pieces onto her bones: each group in a holder under its bone, placed so it sits where measured
+  const g = { holders: [] };
+  const hold = (boneName, M, test) => {
+    const bone = v.bone(boneName);
+    const want = v.base.matrixWorld.clone().multiply(M);
+    const holder = new THREE.Group();
+    holder.matrixAutoUpdate = true;
+    new THREE.Matrix4().copy(bone.matrixWorld).invert().multiply(want).decompose(holder.position, holder.quaternion, holder.scale);
+    bone.add(holder);
+    for (const c of [...root.children]) if (test(c.name)) holder.add(c);
+    // her "down" (m) in the bone's own units: to slide the harness up from her feet
+    const bq = bone.getWorldQuaternion(new THREE.Quaternion()).invert(), bs = bone.getWorldScale(V(0, 0, 0)).x || 1;
+    const down = V(0, -1, 0).transformDirection(v.base.matrixWorld).applyQuaternion(bq).divideScalar(bs);
+    g.holders.push({ holder, at: holder.position.clone(), down });
+  };
+  hold('RightUpLeg', legM.D, (n) => /Cuisse_D/.test(n));
+  hold('LeftUpLeg', legM.G, (n) => /Cuisse_G/.test(n));
+  hold('Hips', waist, () => true);
+  v.obj.traverse((m) => { if (m.isMesh && !m.isSkinnedMesh) { m.castShadow = true; m.frustumCulled = false; } });
+  const mixer = new THREE.AnimationMixer(v.obj);
+  const clips = new Map(gh.animations.map((c) => [c.name, c]));
+  let act = null;
+  g.play = (name) => {
+    const c = clips.get(name);
+    if (!c) return wait(0);
+    const next = mixer.clipAction(c);
+    next.reset().setLoop(THREE.LoopOnce, 1);
+    next.clampWhenFinished = true;
+    next.play();
+    if (act && act !== next) act.stop();
+    act = next;
+    return wait(c.duration);
+  };
+  g.mixer = mixer;
+  g.loop = v.obj.getObjectByName('Mousqueton_corps') ?? g.holders[2].holder;
+  g.show = (k) => {
+    for (const h of g.holders) {
+      h.holder.visible = k > 0.001;
+      h.holder.position.copy(h.at).addScaledVector(h.down, (1 - k) * 0.72);
+    }
+  };
+  g.show(0);
+  g.play('Baudrier_Reste_Ferme');
+  return { userData: g };
+}
+
+// the reception platform: planks like the landing's deck, on four posts, with two steps up to that deck
+function makeCatch(deck) {
+  const g = new THREE.Group();
+  g.name = 'Plateforme_Reception';
+  const src = deck?.material;
+  const wood = (rx, ry) => {
+    const m = src ? src.clone() : new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.85 });
+    if (src?.map) { m.map = src.map.clone(); m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping; m.map.repeat.set(rx, ry); m.map.needsUpdate = true; }
+    return m;
+  };
+  const box = (x0, x1, y0, y1, z0, z1, mat) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat);
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    m.castShadow = m.receiveShadow = true;
+    g.add(m);
+    return m;
+  };
+  const { x0, x1, half, top } = CATCH;
+  const plank = wood(1.5, 1.5), beam = wood(0.25, 2);
+  box(x0, x1, top - 0.08, top, -half, half, plank); // its deck
+  for (const z of [-half, half - 0.06]) box(x0, x1, top - 0.22, top - 0.08, z, z + 0.06, beam); // rim beams under it
+  box(x0, x0 + 0.06, top - 0.22, top - 0.08, -half, half, beam);
+  return g;
+}
+
+// the lanyard: from the belt's ring to the trolley's rod, drawn each frame
+function makeLanyard() {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 8).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.7 }));
+  m.castShadow = true;
+  m.visible = false;
+  m.userData.k = 0;
+  set.add(m);
+  return m;
+}
+const tmpA = V(0, 0, 0), tmpB = V(0, 0, 0);
+function updateLanyard() {
+  if (!lanyard.visible) return;
+  belt.userData.loop.getWorldPosition(tmpA);
+  rodTip.getWorldPosition(tmpB);
+  const k = lanyard.userData.k;
+  tmpB.lerpVectors(tmpA, tmpB, k);
+  const d = tmpB.clone().sub(tmpA);
+  lanyard.position.copy(tmpA);
+  lanyard.scale.set(1, Math.max(0.001, d.length()), 1);
+  lanyard.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
+}
+
+// pointing: the instructor's pointing arm turned so his finger aims at `aim` (after his clip has posed him)
+let armInfo = null;
+function aimArm() {
+  if (!aim || aimW <= 0.001 || !armInfo) return;
+  const { arm, hand } = armInfo;
+  inst.base.updateMatrixWorld(true);
+  const s = arm.getWorldPosition(V(0, 0, 0)), h = hand.getWorldPosition(V(0, 0, 0));
+  const cur = h.sub(s).normalize(), want = aim.clone().sub(s).normalize();
+  const q = new THREE.Quaternion().setFromUnitVectors(cur, want);
+  q.slerp(new THREE.Quaternion(), 1 - aimW);
+  const world = arm.getWorldQuaternion(new THREE.Quaternion());
+  const parent = arm.parent.getWorldQuaternion(new THREE.Quaternion());
+  arm.quaternion.copy(parent.invert().multiply(q.multiply(world)));
+}
+function findPointingArm() {
+  const clip = inst.clips.get('Pointing');
+  if (!clip) return null;
+  const m = new THREE.AnimationMixer(inst.obj);
+  const act = m.clipAction(clip);
+  act.play();
+  m.setTime(clip.duration * 0.5);
+  inst.obj.updateMatrixWorld(true);
+  const spine = inst.bone('Spine2').getWorldPosition(V(0, 0, 0));
+  const side = (s) => ({ arm: inst.bone(s + 'Arm'), hand: inst.bone(s + 'HandIndex1') ?? inst.bone(s + 'Hand') });
+  const far = (o) => o.hand.getWorldPosition(V(0, 0, 0)).distanceTo(spine);
+  const l = side('Left'), r = side('Right');
+  const pick = far(l) > far(r) ? l : r;
+  act.stop();
+  m.uncacheRoot(inst.obj);
+  return pick;
+}
+
+// ---------- putting the harness on her: his own gesture, made here ----------
+// On top of his idle clip, each frame: his hips lowered (a squat, his feet kept on the floor by his legs), his back and
+// head bent forward, each hand on one of the belt's two front buckles wherever the harness is (two-bone inverse
+// kinematics for his legs and his arms). `help`: w (how much of it, 0..1), drop (m his hips go down), lean (rad).
+const help = { w: 0, drop: 0, lean: 0, grips: null }; // the first instructor's (inst2 has its own)
+const Q = () => new THREE.Quaternion();
+function turnWorld(bone, q) { // a rotation (world) given to a bone, its children following
+  const world = bone.getWorldQuaternion(Q());
+  const parent = bone.parent.getWorldQuaternion(Q());
+  bone.quaternion.copy(parent.invert().multiply(q.clone().multiply(world)));
+  bone.updateMatrixWorld(true);
+}
+// upper -> lower -> end reaching `target`, the middle joint bent toward `pole` (a direction)
+function twoBone(upper, lower, end, target, pole) {
+  const a = upper.getWorldPosition(V(0, 0, 0)), b = lower.getWorldPosition(V(0, 0, 0)), c = end.getWorldPosition(V(0, 0, 0));
+  const l1 = a.distanceTo(b), l2 = b.distanceTo(c);
+  const toT = target.clone().sub(a);
+  const d = THREE.MathUtils.clamp(toT.length(), Math.abs(l1 - l2) + 1e-3, l1 + l2 - 1e-3);
+  const dir = toT.normalize();
+  const perp = pole.clone().sub(dir.clone().multiplyScalar(pole.dot(dir)));
+  if (perp.lengthSq() < 1e-8) return;
+  perp.normalize();
+  const cosA = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d);
+  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+  const bWant = a.clone().addScaledVector(dir, l1 * cosA).addScaledVector(perp, l1 * sinA);
+  turnWorld(upper, Q().setFromUnitVectors(b.clone().sub(a).normalize(), bWant.sub(a).normalize()));
+  const b2 = lower.getWorldPosition(V(0, 0, 0)), c2 = end.getWorldPosition(V(0, 0, 0));
+  const goal = a.clone().addScaledVector(dir, d);
+  turnWorld(lower, Q().setFromUnitVectors(c2.sub(b2).normalize(), goal.sub(b2).normalize()));
+}
+function poseHelp(a) {
+  const help = a.help;
+  if (!help || help.w <= 0.001) return;
+  if (!a.rig) {
+    const B = a.bone;
+    a.rig = { hips: B('Hips'), spine: [B('Spine'), B('Spine1'), B('Spine2')], neck: B('Neck'), head: B('Head') };
+    for (const s of ['Left', 'Right']) a.rig[s] = { leg: [B(s + 'UpLeg'), B(s + 'Leg'), B(s + 'Foot')], arm: [B(s + 'Arm'), B(s + 'ForeArm'), B(s + 'Hand')] };
+  }
+  const rig = a.rig;
+  a.base.updateMatrixWorld(true);
+  const w = help.w;
+  const qb = a.base.getWorldQuaternion(Q());
+  const fwd = V(0, 0, 1).applyQuaternion(qb), side = V(1, 0, 0).applyQuaternion(qb);
+  // feet where the clip has them, then the hips lowered (and a little back, to keep his balance)
+  const feet = ['Left', 'Right'].map((s) => rig[s].leg[2].getWorldPosition(V(0, 0, 0)));
+  const hp = rig.hips.getWorldPosition(V(0, 0, 0)).addScaledVector(V(0, -1, 0), help.drop * w).addScaledVector(fwd, -0.3 * help.drop * w);
+  rig.hips.position.copy(rig.hips.parent.worldToLocal(hp));
+  rig.hips.updateMatrixWorld(true);
+  ['Left', 'Right'].forEach((s, i) => {
+    const out = s === 'Left' ? 1 : -1;
+    twoBone(...rig[s].leg, feet[i], fwd.clone().addScaledVector(side, 0.7 * out)); // knees apart, round her legs
+  });
+  // his back and head bent toward his work
+  const bend = Q().setFromAxisAngle(side, help.lean * w / 3);
+  for (const b of rig.spine) turnWorld(b, bend);
+  turnWorld(rig.head, Q().setFromAxisAngle(side, 0.35 * w));
+  // his hands on the buckles (each the one on his side), elbows out and down
+  if (!help.grips) return;
+  for (const s of ['Left', 'Right']) {
+    const out = s === 'Left' ? 1 : -1;
+    const [arm, fore, hand] = rig[s].arm;
+    const sh = arm.getWorldPosition(V(0, 0, 0));
+    const g = help.grips.map((o) => o.getWorldPosition(V(0, 0, 0)));
+    const mine = g[0].distanceTo(sh) < g[1].distanceTo(sh) ? g[0] : g[1];
+    const target = mine.addScaledVector(fwd, -0.07); // the hand's root a little back from the buckle: fingers on it
+    const now = hand.getWorldPosition(V(0, 0, 0));
+    twoBone(arm, fore, hand, now.lerp(target, w), V(0, -1, 0).addScaledVector(side, 0.8 * out).addScaledVector(fwd, -0.3));
+  }
+}
+
+// her knees drawn up (legs.up), after her clip: each foot raised and brought forward, knee toward her front
+function liftLegs() {
+  if (legs.up <= 0.001) return;
+  vis.base.updateMatrixWorld(true);
+  const q = vis.base.getWorldQuaternion(Q());
+  const fwd = V(0, 0, 1).applyQuaternion(q), up = V(0, 1, 0).applyQuaternion(q);
+  for (const sd of ['Left', 'Right']) {
+    const [u, l, f] = ['UpLeg', 'Leg', 'Foot'].map((n) => vis.bone(sd + n));
+    const t = f.getWorldPosition(V(0, 0, 0)).addScaledVector(up, 0.5 * legs.up).addScaledVector(fwd, 0.28 * legs.up);
+    twoBone(u, l, f, t, fwd.clone().addScaledVector(up, 0.3));
+  }
+}
+
+// ---------- the steps ----------
+const STEPS = [
+  { t: 'Accueil', x: 'La visiteuse arrive en haut de la tour, l\'instructeur lui explique la descente.', cap: 'L\'instructeur accueille la visiteuse et lui explique la descente.' },
+  { t: 'Mettre le baudrier', x: 'Accroupi devant elle, il lui monte le baudrier des chevilles à la taille et le ferme.', cap: 'L\'instructeur lui enfile le baudrier, puis ferme les boucles.' },
+  { t: 'Montrer le point d\'accroche', x: 'Il pointe le chariot, là où sa longe sera raccordée.', cap: 'Il lui montre le chariot : c\'est là qu\'on raccorde sa longe.' },
+  { t: 'Raccorder', x: 'Elle vient au bord, la longe relie son baudrier au chariot.', cap: 'La visiteuse vient au bord, sa longe est raccordée au chariot.' },
+  { t: 'Départ', x: 'Il donne le signal, elle s\'élance sur le câble.', cap: 'Signal de départ : elle s\'élance sur 20 m de câble.' },
+  { t: 'Arrivée', x: 'Jambes relevées, elle arrive au bout du câble, lâche sur le petit plancher et rejoint la plateforme.', cap: 'Arrivée : elle se pose sur la plateforme de réception, puis rejoint la plateforme.' },
+  { t: 'Retirer le baudrier', x: 'Le 2e instructeur, en bas, lui ouvre les boucles et lui descend le baudrier ; elle en sort.', cap: 'Sur la plateforme d\'arrivée, le 2e instructeur lui retire le baudrier.' },
+];
+let stepNow = -1;
+function renderSteps() {
+  $('steps').innerHTML = STEPS.map((s, i) => `<button class="take" data-i="${i}" aria-pressed="${i === stepNow}"><span class="n">${String(i + 1).padStart(2, '0')}</span><span class="t"><span class="tt"></span><span class="x"></span></span><span class="d"></span></button>`).join('');
+  $('steps').querySelectorAll('.take').forEach((b) => {
+    const s = STEPS[b.dataset.i];
+    b.querySelector('.tt').textContent = s.t;
+    if (s.soon) b.querySelector('.tt').insertAdjacentHTML('beforeend', '<span class="tag">geste à venir</span>');
+    b.querySelector('.x').textContent = s.x;
+  });
+}
+$('steps').addEventListener('click', (e) => {
+  const b = e.target.closest('.take');
+  if (b) runFrom(+b.dataset.i, true);
+});
+
+// where everything is at the start of step k (jumping straight to it)
+function placeAt(k) {
+  const I = inst, Vs = vis;
+  placeTrolley(S0);
+  vis.base.parent !== set && set.add(vis.base);
+  Vs.base.rotation.set(0, 0, 0);
+  if (k <= 0) { Vs.base.position.copy(SPOT.visitorIn); Vs.base.rotation.y = Math.PI / 2; Vs.snap('Idle'); }
+  else if (k <= 3) { Vs.base.position.copy(SPOT.visitor); Vs.base.rotation.y = yawTo(Vs, SPOT.instructor.x, SPOT.instructor.z); Vs.snap('Idle'); }
+  else { Vs.base.position.copy(SPOT.edge); Vs.base.rotation.y = Math.PI / 2; Vs.snap('Idle'); }
+  if (k === 5) { // at the end of the ride
+    placeTrolley(S1);
+    hang(true);
+    Vs.snap('Hanging Idle');
+    legs.up = 1;
+  }
+  if (k === 6) { // landed
+    placeTrolley(S1);
+    Vs.base.position.copy(LANDING);
+    Vs.base.rotation.y = Math.PI / 2;
+  }
+  belt.userData.show(k >= 2 ? 1 : 0);
+  belt.userData.play('Baudrier_Reste_Ferme');
+  lanyard.visible = k === 4 || k === 5;
+  if (k !== 5) legs.up = 0;
+  inst2.base.position.copy(SPOT2.wait);
+  inst2.base.rotation.y = k === 6 ? yawTo(inst2, LANDING.x, LANDING.z) : -Math.PI / 2 + 0.35;
+  inst2.snap('Breathing_Idle');
+  Object.assign(inst2.help, { w: 0, drop: 0, lean: 0, grips: null });
+  carried.visible = false;
+  lanyard.userData.k = 1;
+  I.base.position.copy(SPOT.instructor);
+  I.base.rotation.y = yawTo(I, Vs.base.position.x, Vs.base.position.z);
+  I.snap('Breathing_Idle');
+  aim = null; aimW = 0;
+  help.w = 0; help.grips = null;
+}
+// the visitor hung from the trolley (her hands to its rod), or back on her own
+function hang(on) {
+  if (on) {
+    trolley.attach(vis.base);
+    vis.base.rotation.set(0, Math.PI / 2, 0);
+    vis.base.position.set(0, -2.05, 0);
+  } else if (vis.base.parent !== set) set.attach(vis.base);
+}
+
+const SCRIPT = [
+  async () => { // accueil
+    await walkTo(vis, 'Walk', SPOT.visitor.x, SPOT.visitor.z);
+    vis.play('Idle');
+    await Promise.all([turnTo(vis, SPOT.instructor.x, SPOT.instructor.z, 0.5), turnTo(inst, SPOT.visitor.x, SPOT.visitor.z, 0.5)]);
+    vis.play('Looking');
+    await inst.play('Talking', { once: true });
+    inst.play('Breathing_Idle');
+    vis.play('Idle');
+    await wait(0.4);
+  },
+  async () => { // baudrier
+    const g = $('harnessClip').value;
+    if (g) { // a Mixamo clip chosen instead: played while she steps into it
+      vis.play('Looking Down');
+      const done = inst.play(g, { once: true });
+      await wait(Math.min(1, (inst.clips.get(g)?.duration ?? 2) * 0.3));
+      belt.userData.play('Baudrier_Reste_Ouvert');
+      await tween(1.6, (k) => belt.userData.show(0.02 + 0.98 * k));
+      await belt.userData.play('Fermeture_Baudrier');
+      belt.userData.play('Baudrier_Reste_Ferme');
+      await done;
+    } else {
+      // he comes in front of her, the harness opened at her feet
+      const her = vis.base.position, hy = vis.base.rotation.y;
+      const front = V(Math.sin(hy), 0, Math.cos(hy));
+      await walkTo(inst, 'Walking', her.x + front.x * 0.5, her.z + front.z * 0.5, 1);
+      inst.play('Breathing_Idle', { fade: 0.3 });
+      await turnTo(inst, her.x, her.z, 0.4);
+      belt.userData.play('Baudrier_Reste_Ouvert');
+      belt.userData.show(0.3);
+      help.grips = ['Boucle_Taille_Femelle', 'Boucle_Taille_Male'].map((n) => vis.obj.getObjectByName(n));
+      vis.play('Looking Down');
+      // down to her knees, holds it open by its buckles for her to step in
+      await tween(1.0, (k) => { help.w = k; help.drop = 0.5 * k; help.lean = 0.95 * k; });
+      await wait(0.25);
+      // up her legs to her waist, standing up with it
+      await tween(2.0, (k) => { belt.userData.show(0.3 + 0.7 * k); help.drop = 0.5 * (1 - k); help.lean = 0.95 - 0.5 * k; });
+      // closes the buckles, then lets go
+      await belt.userData.play('Fermeture_Baudrier');
+      belt.userData.play('Baudrier_Reste_Ferme');
+      await wait(0.3);
+      await tween(0.6, (k) => { help.w = 1 - k; });
+      help.grips = null;
+      await walkTo(inst, 'Walking', SPOT.instructor.x, SPOT.instructor.z, 1);
+      inst.play('Breathing_Idle');
+      await turnTo(inst, her.x, her.z, 0.4);
+    }
+    inst.play('Breathing_Idle');
+    vis.play('Idle');
+    await wait(0.4);
+  },
+  async () => { // montrer le point d'accroche
+    rodTip.getWorldPosition(tmpB);
+    const target = tmpB.clone();
+    await turnTo(inst, target.x, target.z, 0.6);
+    vis.play('Looking');
+    turnTo(vis, target.x, target.z, 0.8);
+    const done = inst.play('Pointing', { once: true });
+    aim = target;
+    await tween(0.6, (k) => { aimW = k; });
+    await done;
+    await tween(0.4, (k) => { aimW = 1 - k; });
+    aim = null;
+    inst.play('Breathing_Idle');
+    await wait(0.3);
+  },
+  async () => { // raccorder
+    await walkTo(vis, 'Walk', SPOT.edge.x, SPOT.edge.z, 0.9);
+    vis.play('Idle');
+    await turnTo(vis, 10, 0, 0.5);
+    await turnTo(inst, SPOT.edge.x, SPOT.edge.z, 0.4);
+    inst.play('Talking', { once: true });
+    lanyard.visible = true;
+    await tween(1.2, (k) => { lanyard.userData.k = k; });
+    await wait(1.4);
+    inst.play('Breathing_Idle');
+    await wait(0.4);
+  },
+  async () => { // départ
+    const sig = inst.play('Hand_Raising', { once: true });
+    await wait(1.6);
+    vis.play('Hanging Idle', { fade: 0.5 });
+    const from = vis.base.getWorldPosition(V(0, 0, 0));
+    hang(true);
+    const to = vis.base.position.clone();
+    trolley.worldToLocal(from);
+    const ride = { s: S0 };
+    const T = 6.5;
+    await Promise.all([
+      tween(0.9, (k) => vis.base.position.lerpVectors(from, to, k)),
+      // she picks up speed down the slope, then the brake at the landing slows her
+      tween(T, (k) => { ride.s = S0 + (S1 - S0) * k * k * (3 - 2 * k); placeTrolley(ride.s); legs.up = THREE.MathUtils.smoothstep(ride.s, S1 - 4, S1 - 2); }, false),
+      sig.then(() => inst.play('Breathing_Idle')),
+    ]);
+  },
+  async () => { // arrivée
+    placeTrolley(S1);
+    const from = vis.base.getWorldPosition(V(0, 0, 0));
+    hang(false);
+    vis.base.position.copy(from);
+    vis.base.rotation.set(0, Math.PI / 2, 0);
+    lanyard.visible = false;
+    belt.userData.show(1);
+    turnTo(inst2, LANDING.x, LANDING.z, 0.6);
+    const drop = vis.play('Freehang Drop', { once: true, fade: 0.2 });
+    await tween(Math.min(1.2, vis.clips.get('Freehang Drop')?.duration ?? 1), (k) => { vis.base.position.lerpVectors(from, DROP, k); legs.up = 1 - Math.min(1, k * 1.6); });
+    legs.up = 0;
+    await drop;
+    vis.play('Idle');
+    await wait(0.4);
+    // onto the landing platform
+    vis.play('Walk');
+    await tween(DROP.distanceTo(LANDING) / 1.0, (k) => vis.base.position.lerpVectors(DROP, LANDING, k), false);
+    vis.play('Idle');
+    await vis.play('Victory', { once: true });
+    vis.play('Idle');
+  },
+  async () => { // retirer le baudrier (second instructor)
+    const I = inst2, H = I.help, B = belt.userData;
+    const her = vis.base.position.clone();
+    await turnTo(vis, SPOT2.wait.x, SPOT2.wait.z, 0.6);
+    vis.play('Idle');
+    const hy = vis.base.rotation.y, front = V(Math.sin(hy), 0, Math.cos(hy));
+    await walkTo(I, 'Walking', her.x + front.x * 0.5, her.z + front.z * 0.5, 1);
+    I.play('Breathing_Idle', { fade: 0.3 });
+    await turnTo(I, her.x, her.z, 0.4);
+    // his hands to the buckles, opens them
+    H.grips = ['Boucle_Taille_Femelle', 'Boucle_Taille_Male'].map((n) => vis.obj.getObjectByName(n));
+    vis.play('Looking Down');
+    await tween(0.6, (k) => { H.w = k; H.lean = 0.35 * k; });
+    await B.play('Ouverture_Baudrier');
+    B.play('Baudrier_Reste_Ouvert');
+    // down her legs to her knees, crouching with it
+    await tween(1.8, (k) => { B.show(1 - 0.7 * k); H.drop = 0.5 * k; H.lean = 0.35 + 0.6 * k; });
+    // she steps out of it: it is in his hand, he stands up
+    await tween(0.5, (k) => B.show(0.3 - 0.25 * k));
+    B.show(0);
+    H.grips = null;
+    carried.visible = true;
+    await tween(1.0, (k) => { H.drop = 0.5 * (1 - k); H.lean = 0.95 * (1 - k); H.w = 1 - k; });
+    vis.play('Idle');
+    // he steps back, out of her way, and tells her she is done
+    await walkTo(I, 'Walking', SPOT2.out.x, SPOT2.out.z, 1);
+    I.play('Breathing_Idle');
+    await turnTo(I, her.x, her.z, 0.4);
+    vis.play('Looking');
+    await I.play('Talking', { once: true });
+    I.play('Breathing_Idle');
+    vis.play('Idle');
+  },
+];
+
+let running = false;
+async function runFrom(k, single) {
+  cancelAll();
+  const my = token;
+  simT = 0;
+  placeAt(k);
+  running = true;
+  setPaused(false);
+  try {
+    for (let i = k; i < STEPS.length; i++) {
+      stepNow = i;
+      renderSteps();
+      $('caption').hidden = false;
+      $('captionTxt').textContent = STEPS[i].cap;
+      if (i >= 4 && i <= 5 && !moved) camWide();
+      if (i === 6 && !moved) camLand();
+      await SCRIPT[i]();
+      if (my !== token) return;
+      if (single) break;
+    }
+  } catch (e) {
+    if (e.message !== 'stopped') console.error(e);
+  }
+  if (my === token) running = false;
+}
+$('all').onclick = () => runFrom(0, false);
+$('stop').onclick = () => { cancelAll(); stepNow = -1; renderSteps(); placeAt(0); $('caption').hidden = true; camTop(); };
+
+// cameras
+function camTop() {
+  moved = false;
+  // from the stairs' corner of the top floor, looking out along the cable: both of them, the trolley beyond
+  const wide = camera.aspect > 1.1;
+  camera.position.set(wide ? -15.2 : -16.4, FLOOR + 2.5, wide ? 3.6 : 4.8);
+  controls.target.set(-10.7, FLOOR + 1.1, -0.1);
+  controls.update();
+}
+function camWide() {
+  camera.position.set(-1, 9, camera.aspect > 1.1 ? 26 : 38);
+  controls.target.set(0, 5, 0);
+  controls.update();
+}
+$('camTop').onclick = camTop;
+$('camWide').onclick = () => { moved = false; camWide(); };
+function camLand() { // the landing platform from its side, beyond its railing
+  const wide = camera.aspect > 1.1;
+  camera.position.set(wide ? 11.4 : 11.6, LANDING.y + 1.9, wide ? 4.2 : 5.6);
+  controls.target.set(11.3, LANDING.y + 0.85, -0.1);
+  controls.update();
+}
+$('camLand').onclick = () => { moved = true; camLand(); };
+
+// ---------- modes ----------
+function setMode(m) {
+  mode = m;
+  const solo = m === 'solo';
+  $('tabSolo').setAttribute('aria-selected', solo);
+  $('tabScene').setAttribute('aria-selected', !solo);
+  $('solo').hidden = !solo;
+  $('scene').hidden = solo;
+  $('soloOpts').hidden = !solo;
+  $('soloView').hidden = !solo;
+  $('sceneView').hidden = solo;
+  $('caption').hidden = solo || stepNow < 0;
+  $('scrub').disabled = !solo;
+  cancelAll();
+  inst.mixer.stopAllAction();
+  inst.action = null;
+  moved = false;
+  if (solo) {
+    current = studio;
+    studio.add(inst.base);
+    inst.base.position.set(0, 0, 0);
+    inst.base.rotation.set(0, 0, 0);
+    playSolo(chosen ?? instClips[0]);
+    frameSolo();
+  } else {
+    current = set;
+    set.add(inst.base);
+    stepNow = -1;
+    renderSteps();
+    placeAt(0);
+    camTop();
+    setPaused(false);
+  }
+}
+$('tabSolo').onclick = () => setMode('solo');
+$('tabScene').onclick = () => setMode('scene');
+
+// ---------- transport ----------
+function setPaused(p) {
+  paused = p;
+  if (mode === 'solo' && inst?.action) inst.action.paused = p;
+  $('play').setAttribute('aria-label', p ? 'Lecture' : 'Pause');
+  $('playIco').innerHTML = p ? '<path d="M4 2 L14 8 L4 14 Z" fill="currentColor"/>' : '<rect x="3" y="2" width="3.5" height="12" fill="currentColor"/><rect x="9.5" y="2" width="3.5" height="12" fill="currentColor"/>';
+}
+$('play').onclick = () => {
+  if (mode === 'scene') {
+    if (!running && !paused) { runFrom(Math.max(0, stepNow), false); return; }
+    setPaused(!paused);
+    return;
+  }
+  const a = inst.action;
+  if (!a) return;
+  if (!a.isRunning() && !a.paused) { a.reset().play(); setPaused(false); return; }
+  setPaused(!a.paused);
+};
+let scrubbing = false;
+$('scrub').addEventListener('input', () => {
+  const a = inst.action;
+  if (!a || mode !== 'solo') return;
+  scrubbing = true;
+  setPaused(true);
+  a.enabled = true;
+  a.play();
+  a.time = ($('scrub').value / 1000) * a.getClip().duration;
+  inst.mixer.update(0);
+});
+$('scrub').addEventListener('change', () => { scrubbing = false; });
+$('speed').onchange = () => { simSpeed = +$('speed').value; };
+$('loop').onchange = () => { if (inst.action) inst.action.setLoop($('loop').checked ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); };
+$('inplace').onchange = () => { if (chosen) playSolo(chosen); };
+$('bones').onchange = () => { if (skel) skel.visible = $('bones').checked; };
+$('grid').onchange = () => { grid.visible = disc.visible = $('grid').checked; };
+$('reset').onclick = () => { moved = false; frameSolo(); };
+
+// ---------- more Mixamo clips for the instructor, dropped in ----------
+function addFbx(files) {
+  const loader = new FBXLoader();
+  [...files].filter((f) => /\.fbx$/i.test(f.name)).forEach((f) => {
+    $('msg').textContent = `Lecture de ${f.name}…`;
+    f.arrayBuffer().then((buf) => {
+      const o = loader.parse(buf, '');
+      if (!o.animations.length) throw new Error('aucune animation');
+      for (const c of o.animations) {
+        c.name = f.name.replace(/\.fbx$/i, '').replace(/^[0-9a-f]{8}-/, '');
+        c.tracks.forEach((t) => { t.name = t.name.replace(/mixamorig:/g, 'mixamorig'); });
+        instClips.push(c);
+        inst.clips.set(c.name, c);
+        if (mode === 'solo') playSolo(c); else renderTakes();
+      }
+      $('msg').textContent = `${f.name} ajoutée.`;
+    }).catch((err) => { $('msg').textContent = `${f.name} : ${err.message}`; });
+  });
+}
+$('file').onchange = (e) => addFbx(e.target.files);
+const drop = $('drop');
+for (const t of [stage, drop]) {
+  t.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('on'); });
+  t.addEventListener('dragleave', () => drop.classList.remove('on'));
+  t.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('on'); addFbx(e.dataTransfer.files); });
+}
+
+// ---------- start ----------
+let skel;
+Promise.all([0, 1, 2, 3].map(fetchGlb)).then(([gi, gz, gv, gh]) => {
+  const gi2 = { scene: SkeletonUtils.clone(gi.scene), animations: gi.animations };
+  inst = actor(gi);
+  studio.add(standUp(inst, 1.8));
+  height = 1.8;
+  instClips = [...gi.animations];
+  skel = new THREE.SkeletonHelper(inst.obj);
+  skel.visible = false;
+  studio.add(skel);
+  let tris = 0;
+  inst.obj.traverse((m) => { if (m.isMesh) tris += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3; });
+  $('stats').textContent = `${Math.round(tris).toLocaleString('fr-FR')} triangles · ${instClips.length} animations`;
+  armInfo = findPointingArm();
+  // his walk kept on the spot in the scene (it is moved there by walkTo)
+  const walk = inst.clips.get('Walking');
+  if (walk) {
+    const c = walk.clone();
+    for (const t of c.tracks) if (/Hips\.position$/.test(t.name)) { const v = t.values, x0 = v[0], z0 = v[2]; for (let i = 0; i < v.length; i += 3) { v[i] = x0; v[i + 2] = z0; } }
+    inst.clips.set('Walking', c);
+  }
+
+  // the second instructor, at the landing: the same man's model (its own skeleton), his walk kept on the spot too
+  inst2 = actor(gi2);
+  set.add(standUp(inst2, 1.8));
+  if (walk) inst2.clips.set('Walking', inst.clips.get('Walking'));
+  inst.help = help;
+  inst2.help = { w: 0, drop: 0, lean: 0, grips: null };
+  // the harness he carries away: a copy of the user's model, closed, hanging from his right hand
+  carried = gh.scene.clone(true);
+  carried.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.frustumCulled = false; } });
+  carried.visible = false;
+  set.add(carried);
+  carried.userData.top = new THREE.Box3().setFromObject(carried).max.y;
+
+  zip = gz.scene;
+  zip.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+  set.add(zip);
+  trolley = zip.getObjectByName('Chariot');
+  set.add(makeCatch(zip.getObjectByName('Cube538_6')));
+  zip.getObjectByName('Harnais')?.traverse((m) => { m.visible = false; });
+  const rod = zip.getObjectByName('Suspente');
+  rodTip = new THREE.Object3D();
+  rod.add(rodTip);
+  // the attachment point: the top of the rod, under the trolley (measured on its own mesh, not the seat hung from it)
+  rod.geometry.computeBoundingBox();
+  const rb = rod.geometry.boundingBox;
+  rodTip.position.set((rb.min.x + rb.max.x) / 2, rb.max.y - 0.06, (rb.min.z + rb.max.z) / 2);
+  // its seat harness, hung low under the rod, is hidden: the visitor wears her own; so is the rod below the lanyard
+  rod.scale.y = 0.25;
+  rod.position.y += (rb.max.y - rb.min.y) * 0.75 * 0.5;
+  trolley.rotation.z = -PITCH;
+  rod.rotation.z = PITCH;
+
+  vis = actor(gv);
+  set.add(standUp(vis));
+  belt = makeBelt(vis, gh); // (takes the model's pieces: the carried copy is made before)
+  lanyard = makeLanyard();
+
+  renderTakes();
+  renderSteps();
+  ready = true;
+  $('load').hidden = true;
+  setMode(location.hash === '#scene' ? 'scene' : 'solo');
+}).catch((err) => { $('loadTxt').textContent = 'Le chargement a échoué.'; console.error(err); });
+
+let simT = 0;
+const clock = new THREE.Clock();
+const follow = V(0, 0, 0);
+renderer.setAnimationLoop(() => {
+  const raw = Math.min(0.1, clock.getDelta());
+  if (!ready) return;
+  const dt = raw * simSpeed * (paused && mode === 'scene' ? 0 : 1);
+  if (mode === 'solo') {
+    inst.mixer.update(raw * simSpeed);
+    if ($('spin').checked) inst.base.rotation.y += raw * 0.5;
+    const a = inst.action;
+    if (a && !scrubbing) {
+      const d = a.getClip().duration;
+      $('scrub').value = Math.round(1000 * (a.time % d) / d);
+      $('time').textContent = fmt(a.time % d);
+    }
+  } else {
+    tick(dt);
+    simT += dt;
+    inst.mixer.update(dt);
+    vis.mixer.update(dt);
+    belt.userData.mixer.update(dt);
+    inst2.mixer.update(dt);
+    poseHelp(inst);
+    poseHelp(inst2);
+    liftLegs();
+    if (carried.visible) { // hung from his right hand, turned with him
+      inst2.base.updateMatrixWorld(true);
+      inst2.bone('RightHand').getWorldPosition(carried.position);
+      carried.position.y -= carried.userData.top - 0.02;
+      carried.rotation.y = inst2.base.rotation.y + Math.PI / 2;
+    }
+    aimArm();
+    updateLanyard();
+    $('time').textContent = stepNow >= 0 ? `Étape ${stepNow + 1} / ${STEPS.length}` : 'Prête';
+    if ($('follow').checked && stepNow >= 4 && stepNow <= 5 && running) {
+      vis.base.getWorldPosition(follow);
+      follow.y += 1;
+      const d = follow.clone().sub(controls.target);
+      controls.target.add(d);
+      camera.position.add(d);
+    }
+  }
+  controls.update();
+  renderer.render(current, camera);
+});
+}
+</script>
+
+</html>
