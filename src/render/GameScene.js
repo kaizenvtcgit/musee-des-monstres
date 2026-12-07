@@ -15,6 +15,7 @@ const MONSTER_RADIUS = { dragonnet: 0.6, kraken: 0.6, spectre: 0.4, golem: 0.45,
 // footprint centre on the ground point of the image. Monsters walk around it.
 const SHELTERS = {
   licorne: { key: 'img-prop-shelterLicorne', originY: 199 / 258 },
+  minotaure: { key: 'img-prop-shelterMinotaure', originY: 158 / 234 },
 };
 // Size by room left for the monsters: big from 3x4 tiles, normal from 8 tiles with a 3-tile
 // side, none below. offset = footprint centre from (x0, y0); radius = obstacle circle (tiles).
