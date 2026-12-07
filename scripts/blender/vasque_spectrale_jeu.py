@@ -58,7 +58,7 @@ def essence_materials(objs):
             nt = nm.node_tree; N = nt.nodes; N.remove(N['Principled BSDF'])
             em = N.new('ShaderNodeEmission'); tr = N.new('ShaderNodeBsdfTransparent'); mx = N.new('ShaderNodeMixShader')
             spark = o.name.startswith('Etincelles'); halo = o.name.startswith('Halo')
-            em.inputs['Color'].default_value = (0.72, 0.9, 1.0, 1) if spark else (0.45, 0.78, 1.0, 1)
+            em.inputs['Color'].default_value = (0.55, 0.85, 1.0, 1) if spark else (0.12, 0.45, 1.0, 1)
             em.inputs['Strength'].default_value = float(os.environ.get('ESS_SPARK', 2.5)) if spark else float(os.environ.get('ESS_VOL', 0.9))
             # reprise de la texture d'origine (dégradés des volutes et halos) comme masque
             src_tex = next((n for n in (m.node_tree.nodes if m.use_nodes else []) if n.type == 'TEX_IMAGE'), None)
@@ -89,6 +89,18 @@ for key, (clip, n) in STRIPS.items():
         if o.parent is None: o.parent = root
     root.scale = (0.01, 0.01, 0.01); root.location = (0, 0, 0.55)
     essence_materials(objs)
+    glow = bpy.data.lights.new('lueur', 'POINT'); glow.color = (0.35, 0.65, 1.0); glow.shadow_soft_size = 0.2
+    glow.energy = float(os.environ.get('ESS_GLOW', 60))
+    gl = bpy.data.objects.new('lueur', glow); gl.parent = objs[0] if objs else None; sc.collection.objects.link(gl)
+    ess_root = next((o for o in objs if o.name.startswith('Essence_Spectrale')), None)
+    if ess_root:
+        gl.parent = ess_root; gl.location = (0, 0, 0)
+        dr = glow.driver_add('energy').driver; dr.type = 'SCRIPTED'
+        v = dr.variables.new(); v.name = 's'; v.type = 'TRANSFORMS'
+        v.targets[0].id = ess_root; v.targets[0].transform_type = 'SCALE_X'; v.targets[0].transform_space = 'LOCAL_SPACE'
+        dr.expression = f"{glow.energy} * min(1, max(0, s))"
+    else: gl.location = (0, 0, 0.6)
+    objs = objs + [gl]
     acts = {o.animation_data.action.frame_range[1] for o in objs if o.animation_data and o.animation_data.action}
     end = max(acts) if acts else 1
     for k in range(n):

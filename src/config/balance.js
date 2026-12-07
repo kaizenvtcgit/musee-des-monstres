@@ -6,6 +6,7 @@ export const BALANCE = {
   decorationCost: 100,
   snackCost: 500,
   souvenirCost: 800,
+  feederCost: 150, // spectral basin, placed by the player in a dark enclosure (moving it is free)
   keeperHireCost: 300,
   keeperSalaryPerMin: 20,
   feedCost: 20,

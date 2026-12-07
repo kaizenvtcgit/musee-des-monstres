@@ -10,6 +10,9 @@ const BUILDING_DEFS = {
 
 const fail = (reason) => ({ ok: false, reason });
 
+// Habitats whose enclosures take a feeder (the spectres' basin).
+export const FEEDER_HABITATS = ['dark'];
+
 export class Builder {
   constructor(grid, wallet) {
     this.grid = grid;
@@ -45,7 +48,7 @@ export class Builder {
     if (!this.wallet.spend(price)) return fail('noMoney');
     const id = `enc${this.nextId++}`;
     this.enclosures.set(id, {
-      id, x0, y0, x1, y1, habitat, area, price, monsterIds: [], speciesId: null, breedTimer: 0,
+      id, x0, y0, x1, y1, habitat, area, price, monsterIds: [], speciesId: null, breedTimer: 0, feeder: null,
     });
     this.#fillRect(x0, y0, x1, y1, id);
     return { ok: true, id };
@@ -65,6 +68,19 @@ export class Builder {
     return { ok: true, id };
   }
 
+  // Puts the enclosure's feeder on a tile inside it: paid the first time, moving it is free.
+  placeFeeder(tx, ty) {
+    const tile = this.grid.getTile(tx, ty);
+    if (!tile) return fail('outOfBounds');
+    const e = tile.occupant && this.enclosures.get(tile.occupant);
+    if (!e) return fail('feederOutside');
+    if (!FEEDER_HABITATS.includes(e.habitat)) return fail('feederHabitat');
+    if (!e.feeder && !this.wallet.spend(BALANCE.feederCost)) return fail('noMoney');
+    const moved = !!e.feeder;
+    e.feeder = { tx, ty };
+    return { ok: true, id: e.id, moved };
+  }
+
   demolish(tx, ty) {
     const tile = this.grid.getTile(tx, ty);
     if (!tile) return fail('outOfBounds');
@@ -75,7 +91,7 @@ export class Builder {
       e.monsterIds = [];
       this.enclosures.delete(id);
       this.#fillRect(e.x0, e.y0, e.x1, e.y1, null);
-      this.wallet.earn(e.price * BALANCE.demolishRefund);
+      this.wallet.earn((e.price + (e.feeder ? BALANCE.feederCost : 0)) * BALANCE.demolishRefund);
       return { ok: true, id };
     }
     if (id && this.buildings.has(id)) {

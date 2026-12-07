@@ -32,6 +32,7 @@ export const fr = {
   'tool.souvenir': 'Souvenirs',
   'tool.keeper': 'Gardien',
   'tool.demolish': 'Démolir',
+  'tool.feeder': 'Vasque',
   'tool.price': '{n} pièces',
   'tool.perTile': '{n} / case',
 
@@ -96,6 +97,9 @@ export const fr = {
   'error.busy': 'Une expédition est déjà en cours',
   'error.notDemolishable': 'Ce bâtiment ne peut pas être démoli',
   'error.nothing': 'Rien à démolir ici',
+  'error.feederOutside': 'La vasque se pose dans un enclos',
+  'error.feederHabitat': 'La vasque spectrale va dans un enclos d\'obscurité',
+  'event.feederMoved': 'Vasque déplacée',
 
   'objective.title': 'Objectifs',
   'objective.visitors25': 'Accueillir 25 visiteurs',

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Grid } from '../../src/sim/grid.js';
 import { Wallet } from '../../src/sim/wallet.js';
 import { Builder } from '../../src/sim/build.js';
+import { BALANCE } from '../../src/config/balance.js';
 
 function setup(money = 5000) {
   const grid = new Grid(40, 40);
@@ -149,5 +150,36 @@ describe('Builder', () => {
     builder.placePath(4, 2);
     builder.placePath(4, 3);
     expect(builder.accessTiles(r.id)).toEqual([{ tx: 4, ty: 2 }, { tx: 4, ty: 3 }]);
+  });
+});
+
+describe('Feeder (spectral basin)', () => {
+  it('goes inside a dark enclosure, paid once, moving it is free', () => {
+    const { wallet, builder } = setup();
+    const { id } = builder.placeEnclosure(2, 2, 5, 5, 'dark');
+    const before = wallet.money;
+    expect(builder.placeFeeder(3, 4)).toMatchObject({ ok: true, id, moved: false });
+    expect(wallet.money).toBe(before - BALANCE.feederCost);
+    expect(builder.enclosures.get(id).feeder).toEqual({ tx: 3, ty: 4 });
+    expect(builder.placeFeeder(5, 2)).toMatchObject({ ok: true, moved: true });
+    expect(wallet.money).toBe(before - BALANCE.feederCost);
+    expect(builder.enclosures.get(id).feeder).toEqual({ tx: 5, ty: 2 });
+  });
+
+  it('is refused outside an enclosure or in another habitat', () => {
+    const { builder } = setup();
+    builder.placeEnclosure(2, 2, 4, 4, 'forest');
+    expect(builder.placeFeeder(10, 10)).toMatchObject({ ok: false, reason: 'feederOutside' });
+    expect(builder.placeFeeder(3, 3)).toMatchObject({ ok: false, reason: 'feederHabitat' });
+  });
+
+  it('is refunded with its enclosure when demolished', () => {
+    const { wallet, builder } = setup();
+    const { id } = builder.placeEnclosure(2, 2, 3, 3, 'dark');
+    builder.placeFeeder(2, 2);
+    const e = builder.enclosures.get(id);
+    const before = wallet.money;
+    builder.demolish(2, 2);
+    expect(wallet.money).toBe(before + (e.price + BALANCE.feederCost) * BALANCE.demolishRefund);
   });
 });

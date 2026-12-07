@@ -17,14 +17,12 @@ const SHELTERS = {
   licorne: { key: 'img-prop-shelterLicorne', originY: 199 / 258 },
   minotaure: { key: 'img-prop-shelterMinotaure', originY: 158 / 234 },
 };
-// Feeders drawn in an enclosure holding the species, in the corner opposite the shelter
-// (x1, y0). Spectres: a stone basin filled with spectral essences. The basin is full while the
+// Feeders placed by the player with the Vasque tool (enclosure.feeder, a tile inside it).
+// Spectres: a stone basin filled with spectral essences. The basin is full while the
 // spectres of the enclosure are fed, plays "absorption" then shows empty when they get hungry,
 // and plays "activation" (the essences come back) when they are fed again. Blender strips of
 // 192x224 px at 2x the in-game size; the basin's ground centre is at (96, 196).
-const FEEDERS = {
-  spectre: { prefix: 'vasque', originY: 196 / 224, scale: 0.42, radius: 0.45 },
-};
+const FEEDER = { prefix: 'vasque', originY: 196 / 224, scale: 0.42, radius: 0.45 };
 // Size by room left for the monsters: big from 3x4 tiles, normal from 8 tiles with a 3-tile
 // side, none below. offset = footprint centre from (x0, y0); radius = obstacle circle (tiles).
 function shelterSize(e) {
@@ -34,7 +32,9 @@ function shelterSize(e) {
   return null;
 }
 import { capacity } from '../sim/breeding.js';
+import { FEEDER_HABITATS } from '../sim/build.js';
 import { BALANCE } from '../config/balance.js';
+import { t } from '../i18n/index.js';
 
 const GROUND_DEPTH = -1e6;
 const FENCE_DEPTH = -5e5;
@@ -311,10 +311,8 @@ export class GameScene extends Phaser.Scene {
 
   // The feeder of an enclosure ({ prefix, originY, scale, radius, x, y } in tile units), or null.
   feederOf(e) {
-    const def = e && FEEDERS[e.speciesId];
-    if (!def || !this.textures.exists(`prop-${def.prefix}-vide`)) return null;
-    if (e.x1 - e.x0 < 1 || e.y1 - e.y0 < 1) return null;
-    return { ...def, x: e.x1 - 0.55, y: e.y0 + 0.55 };
+    if (!e || !e.feeder || !this.textures.exists(`prop-${FEEDER.prefix}-vide`)) return null;
+    return { ...FEEDER, x: e.feeder.tx, y: e.feeder.ty };
   }
 
   // Full while the enclosure's monsters are fed (average hunger under the breeding limit).
@@ -621,6 +619,11 @@ export class GameScene extends Phaser.Scene {
       case 'demolish':
         this.report(b.demolish(tile.tx, tile.ty));
         break;
+      case 'feeder': {
+        const r = this.report(b.placeFeeder(tile.tx, tile.ty));
+        if (r.ok && r.moved) this.ui.toast(t('event.feederMoved'));
+        break;
+      }
       case 'placeMonster': {
         const t = world.grid.getTile(tile.tx, tile.ty);
         const enc = t && t.occupant && b.enclosures.get(t.occupant);
@@ -718,6 +721,12 @@ export class GameScene extends Phaser.Scene {
       const t = grid.getTile(tile.tx, tile.ty);
       diamondAt(tile.tx, tile.ty, false);
       if (!t.occupant && t.ground !== 'path') g.clear();
+      return;
+    }
+    if (type === 'feeder') {
+      const t = grid.getTile(tile.tx, tile.ty);
+      const enc = t.occupant && this.world.builder.enclosures.get(t.occupant);
+      diamondAt(tile.tx, tile.ty, !!enc && FEEDER_HABITATS.includes(enc.habitat));
       return;
     }
     if (type === 'placeMonster') {
