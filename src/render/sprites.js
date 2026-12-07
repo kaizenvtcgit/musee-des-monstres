@@ -27,11 +27,28 @@ export const ANIM_URLS = Object.fromEntries(
 // Playback speed of each animation (frames per second of the sampled strip).
 const ANIM_FPS = { walk: 8, idle: 3 };
 
+// Animated props rendered in Blender (2x the in-game size): horizontal strips of PROP_FRAME frames,
+// "<prop>-<state>.png" in src/assets/propanims. A strip of a single frame is a still image.
+const propFiles = import.meta.glob('../assets/propanims/*.png', { eager: true, query: '?url', import: 'default' });
+export const PROP_ANIM_URLS = Object.fromEntries(
+  Object.entries(propFiles).map(([path, url]) => [path.split('/').pop().replace('.png', ''), url]),
+);
+export const PROP_FRAME = { width: 192, height: 224 };
+// Playback of each prop strip: frames per second, and whether it loops.
+const PROP_ANIMS = {
+  'vasque-idle': { fps: 3, repeat: -1 },
+  'vasque-activation': { fps: 4, repeat: 0 },
+  'vasque-absorption': { fps: 3, repeat: 0 },
+};
+
 export function preloadSprites(scene) {
   for (const [name, url] of Object.entries(SPRITE_URLS)) scene.load.image(`real-${name}`, url);
   for (const [name, url] of Object.entries(DECOR_URLS)) scene.load.image(`img-${name}`, url);
   for (const [name, url] of Object.entries(ANIM_URLS)) {
     scene.load.spritesheet(`anim-${name}`, url, { frameWidth: 256, frameHeight: 256 });
+  }
+  for (const [name, url] of Object.entries(PROP_ANIM_URLS)) {
+    scene.load.spritesheet(`prop-${name}`, url, { frameWidth: PROP_FRAME.width, frameHeight: PROP_FRAME.height });
   }
 }
 
@@ -46,6 +63,10 @@ export function createAnimations(scene) {
       frameRate: ANIM_FPS[kind],
       repeat: -1,
     });
+  }
+  for (const [name, def] of Object.entries(PROP_ANIMS)) {
+    if (scene.anims.exists(name) || !scene.textures.exists(`prop-${name}`)) continue;
+    scene.anims.create({ key: name, frames: scene.anims.generateFrameNumbers(`prop-${name}`), frameRate: def.fps, repeat: def.repeat });
   }
 }
 

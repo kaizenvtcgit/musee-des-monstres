@@ -17,6 +17,14 @@ const SHELTERS = {
   licorne: { key: 'img-prop-shelterLicorne', originY: 199 / 258 },
   minotaure: { key: 'img-prop-shelterMinotaure', originY: 158 / 234 },
 };
+// Feeders drawn in an enclosure holding the species, in the corner opposite the shelter
+// (x1, y0). Spectres: a stone basin filled with spectral essences. The basin is full while the
+// spectres of the enclosure are fed, plays "absorption" then shows empty when they get hungry,
+// and plays "activation" (the essences come back) when they are fed again. Blender strips of
+// 192x224 px at 2x the in-game size; the basin's ground centre is at (96, 196).
+const FEEDERS = {
+  spectre: { prefix: 'vasque', originY: 196 / 224, scale: 0.42, radius: 0.45 },
+};
 // Size by room left for the monsters: big from 3x4 tiles, normal from 8 tiles with a 3-tile
 // side, none below. offset = footprint centre from (x0, y0); radius = obstacle circle (tiles).
 function shelterSize(e) {
@@ -26,6 +34,7 @@ function shelterSize(e) {
   return null;
 }
 import { capacity } from '../sim/breeding.js';
+import { BALANCE } from '../config/balance.js';
 
 const GROUND_DEPTH = -1e6;
 const FENCE_DEPTH = -5e5;
@@ -64,6 +73,7 @@ export class GameScene extends Phaser.Scene {
     this.ghost = this.add.graphics().setDepth(GHOST_DEPTH);
     this.buildingSprites = new Map();
     this.shelterSprites = new Map(); // enclosure id -> image
+    this.feederSprites = new Map(); // enclosure id -> { sprite, full }
     this.entitySprites = new Map(); // id -> { sprite, bubble, kind }
     this.lastGridVersion = -1;
     this.createSurroundings();
@@ -165,6 +175,7 @@ export class GameScene extends Phaser.Scene {
       this.redrawGround();
     }
     this.syncShelters();
+    this.syncFeeders();
     this.syncEntities(time, Math.min(delta / 1000, 0.1) * this.world.speed);
     this.moveCameraWithKeys(delta);
     this.ui.update();
@@ -298,6 +309,62 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  // The feeder of an enclosure ({ prefix, originY, scale, radius, x, y } in tile units), or null.
+  feederOf(e) {
+    const def = e && FEEDERS[e.speciesId];
+    if (!def || !this.textures.exists(`prop-${def.prefix}-vide`)) return null;
+    if (e.x1 - e.x0 < 1 || e.y1 - e.y0 < 1) return null;
+    return { ...def, x: e.x1 - 0.55, y: e.y0 + 0.55 };
+  }
+
+  // Full while the enclosure's monsters are fed (average hunger under the breeding limit).
+  feederFull(e) {
+    let sum = 0, n = 0;
+    for (const id of e.monsterIds) {
+      const m = this.world.monsters.get(id);
+      if (m) { sum += m.hunger; n++; }
+    }
+    return n > 0 && sum / n < BALANCE.breedMaxHunger;
+  }
+
+  syncFeeders() {
+    const alive = new Set();
+    for (const e of this.world.builder.enclosures.values()) {
+      const fd = this.feederOf(e);
+      if (!fd) continue;
+      alive.add(e.id);
+      const p = tileToScreen(fd.x, fd.y);
+      const full = this.feederFull(e);
+      let entry = this.feederSprites.get(e.id);
+      if (!entry) {
+        const sprite = this.add.sprite(p.x, p.y, `prop-${fd.prefix}-vide`).setOrigin(0.5, fd.originY);
+        entry = { sprite, full: null };
+        this.feederSprites.set(e.id, entry);
+      }
+      entry.sprite.setPosition(p.x, p.y).setScale(fd.scale).setDepth(p.y);
+      if (entry.full !== full) {
+        const first = entry.full === null;
+        entry.full = full;
+        const s = entry.sprite;
+        s.off('animationcomplete');
+        if (full) {
+          if (first || !this.anims.exists(`${fd.prefix}-activation`)) s.play(`${fd.prefix}-idle`);
+          else s.play(`${fd.prefix}-activation`).once('animationcomplete', () => s.play(`${fd.prefix}-idle`));
+        } else if (first || !this.anims.exists(`${fd.prefix}-absorption`)) {
+          s.stop(); s.setTexture(`prop-${fd.prefix}-vide`, 0);
+        } else {
+          s.play(`${fd.prefix}-absorption`).once('animationcomplete', () => { s.setTexture(`prop-${fd.prefix}-vide`, 0); });
+        }
+      }
+    }
+    for (const [id, entry] of this.feederSprites) {
+      if (!alive.has(id)) {
+        entry.sprite.destroy();
+        this.feederSprites.delete(id);
+      }
+    }
+  }
+
   // Visual-only stroll of an enclosed monster (src/render/wander.js): walk to a free spot,
   // rest, repeat, never through another monster of the same enclosure. Returns the drawn position.
   wanderInEnclosure(m, entry, e, dt) {
@@ -311,6 +378,8 @@ export class GameScene extends Phaser.Scene {
     }
     const sh = this.shelterOf(e);
     if (sh) others.push({ x: sh.x, y: sh.y, r: sh.radius });
+    const fd = this.feederOf(e);
+    if (fd) others.push({ x: fd.x, y: fd.y, r: fd.radius });
     if (!entry.w || entry.wEnc !== e.id) {
       entry.wEnc = e.id;
       entry.w = createWanderer(findFreeSpot(bounds, others, r, Math.random), r);
