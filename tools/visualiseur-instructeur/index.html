@@ -220,7 +220,7 @@ ro.observe(stage);
 // ---------- loading the three models (each a .glb in base64 in a .json) ----------
 // (in the repository: the game's own models, src/assets/3d)
 const A = '../../src/assets/3d/';
-const FILES = [[A + 'instructeur-tyrolienne.glb.json', 2.61e6], [A + 'zipline.glb.json', 4.36e6], [A + 'visiteuse.glb.json', 10.29e6], [A + 'baudrier.glb.json', 2.6e6]];
+const FILES = [[A + 'instructeur-tyrolienne.glb.json', 2.61e6], [A + 'zipline.glb.json', 4.36e6], [A + 'visiteuse.glb.json', 10.29e6], [A + 'baudrier.glb.json', 2.6e6], [A + 'monitrice.glb.json', 3.34e6]];
 const got = FILES.map(() => 0);
 const total = FILES.reduce((a, f) => a + f[1], 0);
 async function fetchGlb(i) {
@@ -234,7 +234,7 @@ async function fetchGlb(i) {
     got[i] += value.length;
     const sum = got.reduce((a, b) => a + b, 0);
     $('bar').style.width = Math.min(100, 100 * sum / total) + '%';
-    $('loadTxt').textContent = `Chargement de l'instructeur, de la tyrolienne, de la visiteuse et du baudrier… ${(sum / 1e6).toFixed(1).replace('.', ',')} Mo`;
+    $('loadTxt').textContent = `Chargement de l'instructeur, de la monitrice, de la tyrolienne, de la visiteuse et du baudrier… ${(sum / 1e6).toFixed(1).replace('.', ',')} Mo`;
   }
   const text = new TextDecoder().decode(await new Blob(parts).arrayBuffer());
   const bin = Uint8Array.from(atob(JSON.parse(text).glb), (c) => c.charCodeAt(0));
@@ -408,9 +408,9 @@ function placeTrolley(s) {
   trolley.position.set(ANCHOR.x + s, ANCHOR.y - s * slope - 0.16, 0);
 }
 const SPOT = { instructor: V(-10.8, FLOOR, -0.95), visitorIn: V(-13.1, FLOOR, 0.5), visitor: V(-11.5, FLOOR, 0.25), edge: V(-10.35, FLOOR, 0) };
-// the landing platform (Plateforme_Arrivee, floor at y 1.77): the second instructor waits there, out of her way
+// the landing platform (Plateforme_Arrivee, floor at y 1.77): the monitrice (the second instructor) waits there, out of her way
 const SPOT2 = { wait: V(12.1, LANDING.y, -0.85), out: V(12.9, LANDING.y, 0.6) };
-let inst2, carried; // the second instructor, and the harness in his hand once off her
+let inst2, carried; // the monitrice, and the harness in her hand once off the visitor
 
 // the visitor's harness (baudrier): the user's model (baudrier.glb.json: waist belt, two leg loops, buckles, central ring
 // and carabiner; opened and closed by its own clips, Ouverture/Fermeture_Baudrier, Baudrier_Reste_Ouvert/Ferme).
@@ -675,7 +675,7 @@ const STEPS = [
   { t: 'Raccorder', x: 'Elle vient au bord, la longe relie son baudrier au chariot.', cap: 'La visiteuse vient au bord, sa longe est raccordée au chariot.' },
   { t: 'Départ', x: 'Il donne le signal, elle s\'élance sur le câble.', cap: 'Signal de départ : elle s\'élance sur 20 m de câble.' },
   { t: 'Arrivée', x: 'Jambes relevées, elle arrive au bout du câble, lâche sur le petit plancher et rejoint la plateforme.', cap: 'Arrivée : elle se pose sur la plateforme de réception, puis rejoint la plateforme.' },
-  { t: 'Retirer le baudrier', x: 'Le 2e instructeur, en bas, lui ouvre les boucles et lui descend le baudrier ; elle en sort.', cap: 'Sur la plateforme d\'arrivée, le 2e instructeur lui retire le baudrier.' },
+  { t: 'Retirer le baudrier', x: 'La monitrice, en bas, lui ouvre les boucles et lui descend le baudrier ; elle en sort.', cap: 'Sur la plateforme d\'arrivée, la monitrice lui retire le baudrier.' },
 ];
 let stepNow = -1;
 function renderSteps() {
@@ -1045,8 +1045,7 @@ for (const t of [stage, drop]) {
 
 // ---------- start ----------
 let skel;
-Promise.all([0, 1, 2, 3].map(fetchGlb)).then(([gi, gz, gv, gh]) => {
-  const gi2 = { scene: SkeletonUtils.clone(gi.scene), animations: gi.animations };
+Promise.all([0, 1, 2, 3, 4].map(fetchGlb)).then(([gi, gz, gv, gh, gi2]) => {
   inst = actor(gi);
   studio.add(standUp(inst, 1.8));
   height = 1.8;
@@ -1066,10 +1065,15 @@ Promise.all([0, 1, 2, 3].map(fetchGlb)).then(([gi, gz, gv, gh]) => {
     inst.clips.set('Walking', c);
   }
 
-  // the second instructor, at the landing: the same man's model (its own skeleton), his walk kept on the spot too
+  // the monitrice, at the landing (her own model, monitrice.glb.json: his clips put on her body)
   inst2 = actor(gi2);
-  set.add(standUp(inst2, 1.8));
-  if (walk) inst2.clips.set('Walking', inst.clips.get('Walking'));
+  set.add(standUp(inst2, 1.7));
+  const walk2 = inst2.clips.get('Walking'); // (hers kept on the spot too)
+  if (walk2) {
+    const c = walk2.clone();
+    for (const t of c.tracks) if (/Hips\.position$/.test(t.name)) { const v = t.values, x0 = v[0], z0 = v[2]; for (let i = 0; i < v.length; i += 3) { v[i] = x0; v[i + 2] = z0; } }
+    inst2.clips.set('Walking', c);
+  }
   inst.help = help;
   inst2.help = { w: 0, drop: 0, lean: 0, grips: null };
   // the harness he carries away: a copy of the user's model, closed, hanging from his right hand

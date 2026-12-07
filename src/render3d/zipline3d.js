@@ -17,7 +17,7 @@
 // top lowered). The stone core (one plain block 7 m high, behind the blocks) is stretched to match. The steps, landings
 // and railings keep their size: only whole flights are added or taken off.
 import * as THREE from 'three';
-import { ZIPLINE_MODEL, ZIP_T, cableSamples, rideProfile, rideDistanceAt, cableAt } from '../sim/zipline.js';
+import { ZIPLINE_MODEL, ZIP_T, cableSamples, rideProfile, rideDistanceAt, cableAt, towerDeckHeight } from '../sim/zipline.js';
 
 const CUT1 = ZIPLINE_MODEL.sectionFrom;
 const H = ZIPLINE_MODEL.sectionHeight;
@@ -25,8 +25,9 @@ const CUT2 = CUT1 + H;
 const CABLE_RADIUS = 0.03; // m (a 16 mm cable, drawn a little thicker to be seen from above)
 const WHEEL_RADIUS = 0.09; // Galet_1 / Galet_2
 const TROLLEY_BELOW = 0.16; // from the top of its wheels (on the cable) down to the trolley's origin
-// the cycle of a ride (s): boarding at the tower, the descent, getting off on the platform (LAND: the instructor
-// unhooks the visitor over the reception deck, she walks onto the platform), the empty trolley pulled back up, a pause
+// the cycle of a ride (s): boarding at the tower (the instructor on top gives the signal), the descent, getting off
+// on the platform (LAND: the monitrice unhooks the visitor over the reception deck, the visitor walks onto the
+// platform), the empty trolley pulled back up, a pause
 const BOARD = 5, LAND = 10, BACK_SPEED = 3, PAUSE = 2;
 
 const rootOf = (scene, name) => scene.getObjectByName(name) ?? scene.children.find((c) => c.name.startsWith(`${name}_`));
@@ -245,14 +246,15 @@ function sit(root) {
   }
 }
 
-// ---------------------------------------------------------------- the landing: the instructor unhooks the visitor
+// ---------------------------------------------------------------- the landing: the monitrice unhooks the visitor
 
-// The landing's moments (s after the trolley stops over the reception deck). The instructor (a Mixamo rig: Walking,
-// Breathing_Idle, Talking) comes from his place on the platform to her side, raises his hands to her harness and
-// unhooks her; she drops onto the deck, stands, then walks onto the platform while he goes back to his place.
+// The landing's moments (s after the trolley stops over the reception deck). The monitrice (a Mixamo rig: Walking,
+// Breathing_Idle, Talking) comes from her place on the platform to the visitor's side, raises her hands to the
+// harness and unhooks the visitor, who drops onto the deck, stands, then walks onto the platform while the monitrice
+// goes back to her place.
 const STAFF = { walkIn: [0, 2.2], reach: [2.2, 2.8], drop: 3.8, letGo: [3.8, 4.3], walkBack: [4.4, 6.6], herWalk: [5.0, 8.6], talk: [6.6, 9.6] };
-const STAFF_SPOT = { u: -0.45, w: -0.95 }; // his place on the platform (u, w: m in its frame), out of her way
-const STAFF_BESIDE = { du: 0.35, w: -0.55 }; // by her on the deck: a little toward the platform, on his side
+const STAFF_SPOT = { u: -0.45, w: -0.95 }; // the monitrice's place on the platform (u, w: m in its frame), out of the way
+const STAFF_BESIDE = { du: 0.35, w: -0.55 }; // by the visitor on the deck: a little toward the platform, on her side
 const HER_OFF = { u: 1.2, w: 0 }; // where she walks to on the platform before leaving it (hidden then)
 // where she hangs, then lands (u in the platform's frame): under the trolley's stop, her hips a little ahead of it
 const HER_U = ZIPLINE_MODEL.platformAnchor.u - ZIPLINE_MODEL.rideStopBack + 0.25;
@@ -336,10 +338,16 @@ function tuck(e, angle) {
   e.tuck = angle;
 }
 
+// The instructor on top of the tower (u, w: m in its frame; on its floor, a little before the gantry, out of the
+// way), and his moments while she boards (s from the start of the cycle): he explains, then gives the signal.
+const TOP_SPOT = { u: 1.2, w: -0.95, floor: 0.08 }; // (its planks: 8 cm over the floor as modelled)
+const TOP = { talk: [0.3, 3.0], signal: 3.0 };
+
 // A placed zipline `z` (its shape `geo`): { group, update(time) } — update moves its trolley, its visitor and its
-// instructor. `person`: a promise of a 3D visitor ({ obj, mixer, actions }) to hang in the harness, or null;
-// `staff`: a promise of the instructor of its platform (a Mixamo rig, same shape), or null.
-export function buildZipline(kit, z, geo, T = ZIP_T, person = null, staff = null) {
+// two instructors. `person`: a promise of a 3D visitor ({ obj, mixer, actions }) to hang in the harness, or null;
+// `staff`: a promise of the monitrice of its platform (a Mixamo rig, same shape), or null; `topStaff`: the
+// instructor on top of its tower (the same), or null.
+export function buildZipline(kit, z, geo, T = ZIP_T, person = null, staff = null, topStaff = null) {
   const group = new THREE.Group();
   group.userData.buildingId = z.id;
   placeAll(group, kit, geo, z.start, z.end, T);
@@ -401,13 +409,21 @@ export function buildZipline(kit, z, geo, T = ZIP_T, person = null, staff = null
       seat();
     }).catch(() => {});
   }
-  let boss = null; // the instructor
+  let boss = null; // the monitrice of the platform
   staff?.then((e) => {
     const walk = e.actions.Walking?.getClip();
     if (walk) e.actions.Walking = e.mixer.clipAction(inPlace(walk));
     e.arms = ['Left', 'Right'].map((s) => ['Arm', 'ForeArm', 'Hand'].map((n) => e.obj.getObjectByName(`mixamorig${s}${n}`)));
     group.add(e.obj);
     boss = e;
+  }).catch(() => {});
+  let top = null; // the instructor on top of the tower
+  topStaff?.then((e) => {
+    for (const n of ['Hand_Raising', 'Talking']) if (e.actions[n]) { e.actions[n].setLoop(THREE.LoopOnce, 1); e.actions[n].clampWhenFinished = true; }
+    const t = TOP_SPOT;
+    e.obj.position.set(z.start.tx * T + t.u * geo.d.x + t.w * geo.n.x, geo.groundStart + towerDeckHeight(geo.sections) + t.floor, z.start.ty * T + t.u * geo.d.y + t.w * geo.n.y);
+    group.add(e.obj);
+    top = e;
   }).catch(() => {});
   const wheels = trolley ? ['Galet_1', 'Galet_2'].map((n) => trolley.getObjectByName(n)).filter(Boolean) : [];
   const rod = trolley?.getObjectByName('Suspente');
@@ -456,7 +472,7 @@ export function buildZipline(kit, z, geo, T = ZIP_T, person = null, staff = null
       if (seated) tuck(rider, -1.1 * ease(Math.max(0, Math.min(1, (s - (Lstop - 4)) / 2.5))) * (loaded ? 1 : 0));
       rider.obj.visible = loaded && !(landT >= STAFF.herWalk[1]);
     }
-    // the instructor: waits at his place, comes to her side, unhooks her, goes back and tells her the way out
+    // the monitrice: waits at her place, comes to the visitor's side, unhooks her, goes back and tells her the way out
     if (boss) {
       const home = onPlatform(STAFF_SPOT.u, STAFF_SPOT.w);
       const by = onPlatform(herU + STAFF_BESIDE.du, STAFF_BESIDE.w);
@@ -488,6 +504,19 @@ export function buildZipline(kit, z, geo, T = ZIP_T, person = null, staff = null
           twoBone(arm, fore, hand, now.lerp(target, reach), new THREE.Vector3(0, -1, 0).addScaledVector(side, 0.8 * out));
         });
       }
+    }
+    // the instructor on top: turned to her while she boards, talks, gives the signal, then watches her go down
+    if (top) {
+      const at = top.obj.position;
+      const her = trolley.getWorldPosition(new THREE.Vector3());
+      const look = c < BOARD + 2 ? her : new THREE.Vector3(z.end.tx * T, at.y, z.end.ty * T);
+      top.obj.rotation.set(0, toward(at, look), 0);
+      const clip = c < TOP.talk[0] ? 'Breathing_Idle' : c < TOP.talk[1] ? 'Talking' : c < BOARD + 2 ? 'Hand_Raising' : 'Breathing_Idle';
+      if (clip !== top.current) {
+        playOn(top, clip, 0.3);
+        if (clip !== 'Breathing_Idle') top.actions[clip].reset().play();
+      }
+      top.mixer.update(dt);
     }
   };
   update(0);

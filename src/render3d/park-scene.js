@@ -101,7 +101,8 @@ const SERVICE_MODELS = { toilets: 'toilettes', fountain: 'borne-eau', refuge: 'r
 const VISITOR_MODELS = ['person-men-casual_2', 'person-women-casual', 'person-men-suit', 'person-women-formal', 'visiteuse'];
 const ZIPLINE_MODELS = VISITOR_MODELS.filter((m) => m !== 'visiteuse');
 const KEEPER_MODEL = 'person-men-worker';
-const ZIPLINE_STAFF = 'instructeur-tyrolienne'; // the instructor on each zipline's platform (a Mixamo rig)
+// each zipline's staff (Mixamo rigs, the same clips): the monitrice on its platform, the instructor on top of its tower
+const ZIPLINE_STAFF = { bottom: ['monitrice', 1.7], top: ['instructeur-tyrolienne', 1.8] };
 const VENDOR_MODEL = 'vendor-snack';
 const VENDOR_HEIGHT = 1.65;
 const VENDOR_CHORES = ['PrepareFood', 'CleanCounter', 'Restock', 'LookAround', 'Stretch', 'Bored'];
@@ -748,7 +749,7 @@ export class ParkScene {
       this.ziplineKit().then((kit) => {
         if (this.buildGroup !== group) return; // rebuilt meanwhile
         const n = Number(String(z.id).replace(/\D/g, '')) || 0;
-        const zg = buildZipline(kit, z, geometryOf(z), T, this.spawn(ZIPLINE_MODELS[n % ZIPLINE_MODELS.length], 1.75), this.spawn(ZIPLINE_STAFF, 1.8));
+        const zg = buildZipline(kit, z, geometryOf(z), T, this.spawn(ZIPLINE_MODELS[n % ZIPLINE_MODELS.length], 1.75), this.spawn(...ZIPLINE_STAFF.bottom), this.spawn(...ZIPLINE_STAFF.top));
         group.add(zg.group);
         ziplines.push(zg);
       }).catch((err) => console.error(err));
