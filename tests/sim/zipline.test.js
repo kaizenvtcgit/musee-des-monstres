@@ -153,3 +153,18 @@ describe('zipline: building it', () => {
     expect(loaded.wallet.money).toBe(w.wallet.money);
   });
 });
+
+describe('zipline: the reception deck at the end of the cable', () => {
+  it('is at the platform height, under the end of the ride, inside the platform footprint', () => {
+    const M = ZIPLINE_MODEL;
+    expect(M.catchDeck.h).toBe(M.platformDeck);
+    // the trolley stops over it: the visitor lets go above the deck, not beyond its end
+    const stopU = M.platformAnchor.u - M.rideStopBack;
+    expect(stopU).toBeGreaterThan(M.catchDeck.u0);
+    expect(stopU).toBeLessThan(M.catchDeck.u1);
+    // nothing can be built under it
+    expect(M.platformFoot.u0).toBeLessThanOrEqual(M.catchDeck.u0);
+    expect(M.platformFoot.w0).toBeLessThanOrEqual(-M.catchDeck.w);
+    expect(M.platformFoot.w1).toBeGreaterThanOrEqual(M.catchDeck.w);
+  });
+});

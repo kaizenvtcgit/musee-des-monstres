@@ -220,7 +220,7 @@ ro.observe(stage);
 // ---------- loading the three models (each a .glb in base64 in a .json) ----------
 // (in the repository: the game's own models, src/assets/3d)
 const A = '../../src/assets/3d/';
-const FILES = [[A + 'instructeur-tyrolienne.glb.json', 6.7e6], [A + 'zipline.glb.json', 4.36e6], [A + 'visiteuse.glb.json', 10.29e6], [A + 'baudrier.glb.json', 2.6e6]];
+const FILES = [[A + 'instructeur-tyrolienne.glb.json', 2.61e6], [A + 'zipline.glb.json', 4.36e6], [A + 'visiteuse.glb.json', 10.29e6], [A + 'baudrier.glb.json', 2.6e6]];
 const got = FILES.map(() => 0);
 const total = FILES.reduce((a, f) => a + f[1], 0);
 async function fetchGlb(i) {

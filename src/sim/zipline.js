@@ -33,7 +33,11 @@ export const ZIPLINE_MODEL = {
   platformDeck: 1.77, // the floor of the platform
   platformTop: 3.57, // its iron post
   towerFoot: { u0: -2.25, u1: 2.25, w0: -2.17, w1: 4.87 },
-  platformFoot: { u0: -1.99, u1: 5.96, w0: -1.71, w1: 1.71 },
+  platformFoot: { u0: -3.7, u1: 5.96, w0: -1.71, w1: 1.71 }, // (from the far end of its reception deck)
+  // the reception deck, added in front of the platform under the end of the cable (src/render3d/zipline3d.js): a short
+  // floor at the platform's height, without posts, where the visitor lets go of the trolley
+  catchDeck: { u0: -3.65, u1: -1.95, w: 0.8, h: 1.77 },
+  rideStopBack: 0.85, // m: the trolley stops this far before the platform's anchor, the visitor over that deck
 };
 
 // Height of the tower's anchor over its ground with `k` sections added (k < 0: taken off).
