@@ -12,6 +12,10 @@ const fail = (reason) => ({ ok: false, reason });
 
 // Habitats whose enclosures take a feeder (the spectres' basin).
 export const FEEDER_HABITATS = ['dark'];
+// Species that have a shelter model, and the smallest enclosure that takes one
+// (8 tiles with a side of at least 3: the 2x2 shelter leaves room to walk around it).
+export const SHELTER_SPECIES = ['licorne', 'minotaure'];
+export const shelterFits = (e) => e.area >= 8 && Math.max(e.x1 - e.x0, e.y1 - e.y0) + 1 >= 3;
 
 export class Builder {
   constructor(grid, wallet) {
@@ -48,7 +52,7 @@ export class Builder {
     if (!this.wallet.spend(price)) return fail('noMoney');
     const id = `enc${this.nextId++}`;
     this.enclosures.set(id, {
-      id, x0, y0, x1, y1, habitat, area, price, monsterIds: [], speciesId: null, breedTimer: 0, feeder: null,
+      id, x0, y0, x1, y1, habitat, area, price, monsterIds: [], speciesId: null, breedTimer: 0, feeder: null, shelter: null,
     });
     this.#fillRect(x0, y0, x1, y1, id);
     return { ok: true, id };
@@ -81,6 +85,20 @@ export class Builder {
     return { ok: true, id: e.id, moved };
   }
 
+  // Puts the enclosure's shelter on a tile inside it: paid the first time, moving it is free.
+  placeShelter(tx, ty) {
+    const tile = this.grid.getTile(tx, ty);
+    if (!tile) return fail('outOfBounds');
+    const e = tile.occupant && this.enclosures.get(tile.occupant);
+    if (!e) return fail('shelterOutside');
+    if (!SHELTER_SPECIES.includes(e.speciesId)) return fail('shelterSpecies');
+    if (!shelterFits(e)) return fail('shelterTooSmall');
+    if (!e.shelter && !this.wallet.spend(BALANCE.shelterCost)) return fail('noMoney');
+    const moved = !!e.shelter;
+    e.shelter = { tx, ty };
+    return { ok: true, id: e.id, moved };
+  }
+
   demolish(tx, ty) {
     const tile = this.grid.getTile(tx, ty);
     if (!tile) return fail('outOfBounds');
@@ -91,7 +109,8 @@ export class Builder {
       e.monsterIds = [];
       this.enclosures.delete(id);
       this.#fillRect(e.x0, e.y0, e.x1, e.y1, null);
-      this.wallet.earn((e.price + (e.feeder ? BALANCE.feederCost : 0)) * BALANCE.demolishRefund);
+      const extras = (e.feeder ? BALANCE.feederCost : 0) + (e.shelter ? BALANCE.shelterCost : 0);
+      this.wallet.earn((e.price + extras) * BALANCE.demolishRefund);
       return { ok: true, id };
     }
     if (id && this.buildings.has(id)) {

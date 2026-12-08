@@ -13,10 +13,17 @@ const TOOLS = [
   { type: 'decoration', label: 'tool.decoration', icon: 'decoration', price: () => t('tool.price', { n: BALANCE.decorationCost }) },
   { type: 'snack', label: 'tool.snack', icon: 'snack', price: () => t('tool.price', { n: BALANCE.snackCost }) },
   { type: 'souvenir', label: 'tool.souvenir', icon: 'souvenir', price: () => t('tool.price', { n: BALANCE.souvenirCost }) },
-  { type: 'feeder', label: 'tool.feeder', icon: 'prop-vasque-vide', price: () => t('tool.price', { n: BALANCE.feederCost }) },
+  { type: 'equip', label: 'tool.equip', icon: 'img-prop-shelterMinotaure' },
   { type: 'keeper', label: 'tool.keeper', icon: 'keeper', price: () => t('tool.price', { n: BALANCE.keeperHireCost }), action: true },
   { type: 'demolish', label: 'tool.demolish', icon: null },
 ];
+
+// Enclosure fittings, grouped behind the "Aménagements" button: placed inside an enclosure.
+const EQUIPMENT = [
+  { type: 'shelter', label: 'tool.shelter', icon: 'img-prop-shelterLicorne', price: () => t('tool.price', { n: BALANCE.shelterCost }), hint: 'tool.shelterHint' },
+  { type: 'feeder', label: 'tool.feeder', icon: 'prop-vasque-vide', price: () => t('tool.price', { n: BALANCE.feederCost }), hint: 'tool.feederHint' },
+];
+const EQUIP_TYPES = ['equip', ...EQUIPMENT.map((x) => x.type)];
 
 const LOCATION_HABITAT = { volcano: 'lava', lagoon: 'water', crypt: 'dark', ancientForest: 'forest', glacier: 'ice', enchantedGlade: 'forest' };
 
@@ -48,6 +55,7 @@ class UI {
       <div id="toasts"></div>
       <div id="panel" class="card"></div>
       <div id="habitats" class="card"></div>
+      <div id="equip" class="card"></div>
       <div id="toolbar" class="card"></div>
       <div id="hint" class="card" style="display:none"></div>
       <div id="help" class="card">${esc(t('hud.help'))}</div>`;
@@ -56,7 +64,8 @@ class UI {
     this.el('panel').addEventListener('pointerdown', (e) => this.onPanel(e));
     this.el('toolbar').addEventListener('pointerdown', (e) => this.onToolbar(e));
     this.el('habitats').addEventListener('pointerdown', (e) => this.onHabitat(e));
-    for (const id of ['hud', 'panel', 'toolbar', 'habitats', 'objectives']) {
+    this.el('equip').addEventListener('pointerdown', (e) => this.onEquip(e));
+    for (const id of ['hud', 'panel', 'toolbar', 'habitats', 'equip', 'objectives']) {
       this.el(id).addEventListener('wheel', (e) => e.stopPropagation());
     }
   }
@@ -66,6 +75,12 @@ class UI {
     this.renderToolbar();
     this.el('habitats').innerHTML = HABITATS.map((h) => `
       <button data-habitat="${h}"><img src="${this.img(`tile-${h}`)}" width="40"><small>${esc(t(`habitat.${h}`))}</small></button>`).join('');
+    this.el('equip').innerHTML = `<h4>${esc(t('tool.equipTitle'))}</h4><div class="items">${EQUIPMENT.map((x) => `
+      <button data-equip="${x.type}" title="${esc(t(x.hint))}">
+        <img src="${this.img(x.icon)}" height="34">
+        <div>${esc(t(x.label))}</div>
+        <small>${esc(x.price())}</small>
+      </button>`).join('')}</div>`;
     this.setTool({ type: 'select' });
     this.refresh(true);
   }
@@ -90,11 +105,16 @@ class UI {
   setTool(tool) {
     this.tool = tool;
     if (this.scene) this.scene.setTool(tool);
-    const active = tool.type === 'enclosure' || tool.type === 'pickHabitat' ? 'enclosure' : tool.type;
+    const active = tool.type === 'enclosure' || tool.type === 'pickHabitat' ? 'enclosure'
+      : EQUIP_TYPES.includes(tool.type) ? 'equip' : tool.type;
     for (const b of this.el('toolbar').querySelectorAll('button')) b.classList.toggle('active', b.dataset.tool === active);
     this.el('habitats').classList.toggle('open', tool.type === 'pickHabitat' || tool.type === 'enclosure');
     for (const b of this.el('habitats').querySelectorAll('button')) b.classList.toggle('active', b.dataset.habitat === tool.habitat);
-    this.hint(tool.type === 'placeMonster' ? t('hatchery.pickEnclosure', { habitat: t(`habitat.${tool.habitat}`).toLowerCase() }) : null);
+    this.el('equip').classList.toggle('open', EQUIP_TYPES.includes(tool.type));
+    for (const b of this.el('equip').querySelectorAll('button')) b.classList.toggle('active', b.dataset.equip === tool.type);
+    const fitting = EQUIPMENT.find((x) => x.type === tool.type);
+    this.hint(tool.type === 'placeMonster' ? t('hatchery.pickEnclosure', { habitat: t(`habitat.${tool.habitat}`).toLowerCase() })
+      : fitting ? t(fitting.hint) : null);
   }
 
   onToolbar(e) {
@@ -109,6 +129,11 @@ class UI {
     }
     if (type === 'enclosure') this.setTool({ type: 'pickHabitat' });
     else this.setTool({ type });
+  }
+
+  onEquip(e) {
+    const btn = e.target.closest('button[data-equip]');
+    if (btn) this.setTool({ type: btn.dataset.equip });
   }
 
   onHabitat(e) {

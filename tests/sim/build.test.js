@@ -183,3 +183,40 @@ describe('Feeder (spectral basin)', () => {
     expect(wallet.money).toBe(before + (e.price + BALANCE.feederCost) * BALANCE.demolishRefund);
   });
 });
+
+describe('Shelter', () => {
+  it('goes inside the enclosure of a species with a shelter, paid once, moving it is free', () => {
+    const { wallet, builder } = setup();
+    const { id } = builder.placeEnclosure(2, 2, 5, 5, 'forest');
+    builder.enclosures.get(id).speciesId = 'licorne';
+    const before = wallet.money;
+    expect(builder.placeShelter(3, 3)).toMatchObject({ ok: true, id, moved: false });
+    expect(wallet.money).toBe(before - BALANCE.shelterCost);
+    expect(builder.placeShelter(5, 5)).toMatchObject({ ok: true, moved: true });
+    expect(wallet.money).toBe(before - BALANCE.shelterCost);
+    expect(builder.enclosures.get(id).shelter).toEqual({ tx: 5, ty: 5 });
+  });
+
+  it('is refused outside, for a species without shelter, or in a too small enclosure', () => {
+    const { builder } = setup();
+    const big = builder.placeEnclosure(2, 2, 5, 5, 'forest').id;
+    const small = builder.placeEnclosure(8, 8, 9, 9, 'forest').id;
+    builder.enclosures.get(small).speciesId = 'licorne';
+    expect(builder.placeShelter(12, 12)).toMatchObject({ ok: false, reason: 'shelterOutside' });
+    expect(builder.placeShelter(3, 3)).toMatchObject({ ok: false, reason: 'shelterSpecies' });
+    builder.enclosures.get(big).speciesId = 'golem';
+    expect(builder.placeShelter(3, 3)).toMatchObject({ ok: false, reason: 'shelterSpecies' });
+    expect(builder.placeShelter(8, 8)).toMatchObject({ ok: false, reason: 'shelterTooSmall' });
+  });
+
+  it('is refunded with its enclosure when demolished', () => {
+    const { wallet, builder } = setup();
+    const { id } = builder.placeEnclosure(2, 2, 4, 4, 'forest');
+    const e = builder.enclosures.get(id);
+    e.speciesId = 'minotaure';
+    builder.placeShelter(3, 3);
+    const before = wallet.money;
+    builder.demolish(2, 2);
+    expect(wallet.money).toBe(before + (e.price + BALANCE.shelterCost) * BALANCE.demolishRefund);
+  });
+});

@@ -12,7 +12,8 @@ const MONSTER_RADIUS = { dragonnet: 0.6, kraken: 0.6, spectre: 0.4, golem: 0.45,
 
 // Shelters drawn in the back corner (x0, y0) of an enclosure holding the species. The Blender
 // render covers a 2x2 tile footprint at scale 0.5 (2x the in-game size); originY puts the
-// footprint centre on the ground point of the image. Monsters walk around it.
+// footprint centre on the ground point of the image. Placed by the player with the Abri tool
+// (enclosure.shelter, a tile inside it). Monsters walk around it.
 const SHELTERS = {
   licorne: { key: 'img-prop-shelterLicorne', originY: 199 / 258 },
   minotaure: { key: 'img-prop-shelterMinotaure', originY: 158 / 234 },
@@ -24,15 +25,17 @@ const SHELTERS = {
 // 192x224 px at 2x the in-game size; the basin's ground centre is at (96, 196).
 const FEEDER = { prefix: 'vasque', originY: 196 / 224, scale: 0.42, radius: 0.45 };
 // Size by room left for the monsters: big from 3x4 tiles, normal from 8 tiles with a 3-tile
-// side, none below. offset = footprint centre from (x0, y0); radius = obstacle circle (tiles).
+// side (shelterFits), none below. inset = how far the footprint centre stays from the fence
+// (tiles); radius = obstacle circle (tiles).
 function shelterSize(e) {
   const w = e.x1 - e.x0 + 1, h = e.y1 - e.y0 + 1;
-  if (Math.min(w, h) >= 3 && Math.max(w, h) >= 4) return { scale: 0.65, offset: 0.8, radius: 1.35 };
-  if (e.area >= 8 && Math.max(w, h) >= 3) return { scale: 0.5, offset: 0.5, radius: 1.05 };
+  if (Math.min(w, h) >= 3 && Math.max(w, h) >= 4) return { scale: 0.65, inset: 0.8, radius: 1.35 };
+  if (shelterFits(e)) return { scale: 0.5, inset: 0.5, radius: 1.05 };
   return null;
 }
+const clampTo = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
 import { capacity } from '../sim/breeding.js';
-import { FEEDER_HABITATS } from '../sim/build.js';
+import { FEEDER_HABITATS, SHELTER_SPECIES, shelterFits } from '../sim/build.js';
 import { BALANCE } from '../config/balance.js';
 import { t } from '../i18n/index.js';
 
@@ -280,10 +283,13 @@ export class GameScene extends Phaser.Scene {
 
   // The shelter of an enclosure ({ key, originY, radius, x, y } in tile units), or null.
   shelterOf(e) {
-    const def = e && SHELTERS[e.speciesId];
+    const def = e && e.shelter && SHELTERS[e.speciesId];
     const size = def && shelterSize(e);
     if (!size || !this.textures.exists(def.key)) return null;
-    return { ...def, ...size, x: e.x0 + size.offset, y: e.y0 + size.offset };
+    // Kept inside the fence, whatever tile the player clicked.
+    const x = clampTo(e.shelter.tx, e.x0 + size.inset, e.x1 - size.inset);
+    const y = clampTo(e.shelter.ty, e.y0 + size.inset, e.y1 - size.inset);
+    return { ...def, ...size, x, y };
   }
 
   syncShelters() {
@@ -624,6 +630,11 @@ export class GameScene extends Phaser.Scene {
         if (r.ok && r.moved) this.ui.toast(t('event.feederMoved'));
         break;
       }
+      case 'shelter': {
+        const r = this.report(b.placeShelter(tile.tx, tile.ty));
+        if (r.ok && r.moved) this.ui.toast(t('event.shelterMoved'));
+        break;
+      }
       case 'placeMonster': {
         const t = world.grid.getTile(tile.tx, tile.ty);
         const enc = t && t.occupant && b.enclosures.get(t.occupant);
@@ -727,6 +738,12 @@ export class GameScene extends Phaser.Scene {
       const t = grid.getTile(tile.tx, tile.ty);
       const enc = t.occupant && this.world.builder.enclosures.get(t.occupant);
       diamondAt(tile.tx, tile.ty, !!enc && FEEDER_HABITATS.includes(enc.habitat));
+      return;
+    }
+    if (type === 'shelter') {
+      const t = grid.getTile(tile.tx, tile.ty);
+      const enc = t.occupant && this.world.builder.enclosures.get(t.occupant);
+      diamondAt(tile.tx, tile.ty, !!enc && SHELTER_SPECIES.includes(enc.speciesId) && shelterFits(enc));
       return;
     }
     if (type === 'placeMonster') {

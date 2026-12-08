@@ -70,6 +70,19 @@ button small { display: block; font-size: 11px; color: var(--muted); }
 }
 #habitats.open { display: flex; }
 
+#equip {
+  position: absolute; bottom: 104px; left: 50%; transform: translateX(-50%);
+  display: none; padding: 6px 8px 8px;
+}
+#equip.open { display: block; }
+#equip h4 {
+  margin: 0 2px 6px; font-size: 10px; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 1px; font-weight: 600;
+}
+#equip .items { display: flex; gap: 6px; }
+#equip button { min-width: 86px; font-size: 13px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+#equip img { height: 34px; width: 56px; object-fit: contain; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)); }
+
 #panel { position: absolute; top: 70px; right: 10px; width: 270px; padding: 12px 14px; display: none; }
 #panel.open { display: block; }
 #panel h3 { margin: 0 0 8px; font-size: 16px; display: flex; align-items: center; gap: 8px; font-weight: 600; }
@@ -90,6 +103,6 @@ button small { display: block; font-size: 11px; color: var(--muted); }
 .toast.error { border-left-color: var(--bad); }
 .toast.good { border-left-color: var(--good); }
 
-#hint { position: absolute; bottom: 104px; right: 14px; font-size: 12px; padding: 5px 10px; }
+#hint { position: absolute; bottom: 122px; right: 14px; max-width: 340px; font-size: 12px; padding: 5px 10px; }
 #help { position: absolute; bottom: 14px; left: 14px; font-size: 11px; padding: 5px 10px; max-width: 220px; color: var(--muted); }
 @media (max-width: 1250px) { #help { display: none; } }
