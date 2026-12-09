@@ -18,7 +18,7 @@ const TOOLS = [
   { type: 'demolish', label: 'tool.demolish', icon: null },
 ];
 
-const LOCATION_HABITAT = { volcano: 'lava', lagoon: 'water', crypt: 'dark', ancientForest: 'forest', glacier: 'ice', enchantedGlade: 'forest', cyclopsIsland: 'forest' };
+const LOCATION_HABITAT = { volcano: 'lava', lagoon: 'water', crypt: 'dark', ancientForest: 'forest', glacier: 'ice', enchantedGlade: 'forest', cyclopsIsland: 'forest', underworld: 'dark' };
 
 const fmt = (n) => Math.floor(n).toLocaleString('fr-FR');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

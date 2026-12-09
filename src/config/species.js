@@ -9,6 +9,8 @@ export const SPECIES = {
   licorne: { id: 'licorne', habitat: 'forest', minArea: 8, appeal: 9, decayPerMin: 3, special: null },
   // the giant shepherd: needs room for his shelter (4x4 tiles) and his sheep
   cyclope: { id: 'cyclope', habitat: 'forest', minArea: 20, appeal: 10, decayPerMin: 2.5, special: null },
+  // the three-headed guard dog of the underworld
+  cerbere: { id: 'cerbere', habitat: 'dark', minArea: 12, appeal: 10, decayPerMin: 3, special: null },
 };
 
 export const LOCATIONS = {
@@ -19,4 +21,5 @@ export const LOCATIONS = {
   glacier: { id: 'glacier', species: ['yeti'], durationSec: 180 },
   enchantedGlade: { id: 'enchantedGlade', species: ['licorne'], durationSec: 150 },
   cyclopsIsland: { id: 'cyclopsIsland', species: ['cyclope'], durationSec: 200 },
+  underworld: { id: 'underworld', species: ['cerbere'], durationSec: 240 },
 };

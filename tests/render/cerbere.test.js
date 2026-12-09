@@ -1,0 +1,20 @@
+import { describe, it, expect } from 'vitest';
+import { napSequence, nextNapDelay, canStartNap, NAP_CLIPS } from '../../src/render/cerbere.js';
+
+describe('cerbere', () => {
+  it('lies down, sleeps a few breaths, then gets up', () => {
+    const steps = napSequence(() => 0.5);
+    expect(steps.map((s) => s.clip)).toEqual(['secouche', 'couche', 'sereleve']);
+    expect(steps[1].repeat).toBeGreaterThanOrEqual(3);
+    for (const s of steps) expect(NAP_CLIPS[s.clip]).toBeDefined();
+  });
+  it('waits a while between naps', () => {
+    expect(nextNapDelay(() => 0)).toBeGreaterThanOrEqual(20);
+    expect(nextNapDelay(() => 1)).toBeLessThanOrEqual(50);
+  });
+  it('only naps at a spot he has reached', () => {
+    expect(canStartNap({ goal: null, rest: 3 })).toBe(true);
+    expect(canStartNap({ goal: { x: 1, y: 1 }, rest: 0 })).toBe(false);
+    expect(canStartNap({ goal: null, rest: 0.5 })).toBe(false); // hesitating in front of someone
+  });
+});

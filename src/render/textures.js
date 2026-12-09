@@ -19,6 +19,7 @@ const MONSTER_PALETTES = {
   yeti: [{ body: 0xf8f9fa, belly: 0xe9ecef, extra: 0x90e0ef }, { body: 0xffc8dd, belly: 0xffe5ec, extra: 0xcdb4db }],
   licorne: [{ body: 0xfdfdfd, belly: 0xf1e9dc, extra: 0xe9ecef }, { body: 0xfff1f8, belly: 0xffd6ec, extra: 0xc8b6ff }],
   cyclope: [{ body: 0xc68b59, belly: 0xd9c3a0, extra: 0x6b4f2a }, { body: 0x9fb4c7, belly: 0xe0d6c2, extra: 0x4a5a6a }],
+  cerbere: [{ body: 0x4a4a52, belly: 0x6c6c75, extra: 0xe85d04 }, { body: 0x7a3b2e, belly: 0xa0614f, extra: 0xffba08 }],
 };
 
 const VISITOR_SHIRTS = [0x3a86ff, 0xff006e, 0xffbe0b, 0x8338ec];
@@ -159,6 +160,23 @@ const DRAW_MONSTER = {
     g.lineBetween(25, 7, 39, 7);
     g.lineStyle(2, OUTLINE);
     g.lineBetween(28, 25, 36, 25);
+  },
+  cerbere(g, p) {
+    for (const x of [14, 22, 42, 50]) shape(g, p.body, (m) => g[`${m}RoundedRect`](x - 3, 44, 7, 15, 3));
+    shape(g, p.body, (m) => g[`${m}Ellipse`](32, 42, 44, 22));
+    shape(g, p.body, (m) => g[`${m}Ellipse`](56, 30, 6, 16)); // tail
+    // three heads, the middle one in front
+    for (const [x, y] of [[13, 24], [51, 24], [32, 20]]) {
+      shape(g, p.body, (m) => g[`${m}Triangle`](x - 9, y - 5, x - 4, y - 15, x - 1, y - 6));
+      shape(g, p.body, (m) => g[`${m}Triangle`](x + 9, y - 5, x + 4, y - 15, x + 1, y - 6));
+      shape(g, p.body, (m) => g[`${m}Circle`](x, y, 10));
+      shape(g, p.belly, (m) => g[`${m}Ellipse`](x, y + 5, 10, 7));
+      g.fillStyle(p.extra);
+      g.fillCircle(x - 4, y - 2, 2.2);
+      g.fillCircle(x + 4, y - 2, 2.2);
+      g.fillStyle(OUTLINE);
+      g.fillCircle(x, y + 3, 1.8);
+    }
   },
 };
 

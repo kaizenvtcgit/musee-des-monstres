@@ -2,16 +2,17 @@ import Phaser from 'phaser';
 import { tileToScreen, screenToTile } from '../sim/iso.js';
 import { generateTextures } from './textures.js';
 import {
-  preloadSprites, resolveMonsterTexture, realKey, directionIndex, DIRECTIONAL_ORIGIN_Y, DIRECTIONAL_SCALE,
+  preloadSprites, resolveMonsterTexture, realKey, directionIndex, DIRECTIONAL_ORIGIN_Y, DIRECTIONAL_SCALE, directionalOriginY,
   createAnimations, hasAnimation,
 } from './sprites.js';
 import { createWanderer, stepWander, findFreeSpot } from './wander.js';
 import {
   CYCLOPE_SHELTER, cyclopeShelterSize, shelterDoor, restSequence, nextRestDelay, SHEEP_RADIUS, sheepCount,
 } from './cyclope.js';
+import { napSequence, nextNapDelay, canStartNap } from './cerbere.js';
 
 // Footprint of each monster on the ground (tile units), used to keep them from overlapping.
-const MONSTER_RADIUS = { dragonnet: 0.6, kraken: 0.6, spectre: 0.4, golem: 0.45, yeti: 0.45, licorne: 0.65, cyclope: 0.6 };
+const MONSTER_RADIUS = { dragonnet: 0.6, kraken: 0.6, spectre: 0.4, golem: 0.45, yeti: 0.45, licorne: 0.65, cyclope: 0.6, cerbere: 0.6 };
 
 // Shelters drawn in the back corner (x0, y0) of an enclosure holding the species. The Blender
 // render covers a 2x2 tile footprint at scale 0.5 (2x the in-game size); originY puts the
@@ -401,6 +402,44 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  // ---- cerberus napping where he stopped ---------------------------------
+
+  // Called while a cerberus strolls in his enclosure: now and then, at a spot he has just
+  // reached, he lies down, sleeps a few breaths and gets up (src/render/cerbere.js).
+  // The clips themselves are played by playNap from syncEntities.
+  cerbereNap(entry, dt) {
+    if (entry.nap || !this.anims.exists('cerbere-secouche-d0')) return;
+    if (entry.napIn === undefined) entry.napIn = nextNapDelay(Math.random);
+    entry.napIn -= dt;
+    if (entry.napIn <= 0 && canStartNap(entry.w)) entry.nap = { steps: napSequence(Math.random), i: 0, playing: false };
+  }
+
+  playNap(entry, speciesId) {
+    const nap = entry.nap;
+    if (nap.playing) return;
+    nap.playing = true;
+    const s = entry.sprite;
+    const next = () => {
+      if (entry.nap !== nap) return;
+      const st = nap.steps[nap.i];
+      if (!st) { this.endNap(entry); return; }
+      if (st.repeat > 0) st.repeat--; else nap.i++;
+      s.play(`${speciesId}-${st.clip}-d${entry.dir}`);
+    };
+    nap.onDone = next;
+    s.on('animationcomplete', next);
+    next();
+  }
+
+  endNap(entry) {
+    const nap = entry.nap;
+    if (!nap) return;
+    entry.nap = null;
+    if (nap.onDone) entry.sprite.off('animationcomplete', nap.onDone);
+    entry.napIn = nextNapDelay(Math.random);
+    if (entry.w) entry.w.rest = 0.5 + Math.random();
+  }
+
   // ---- sheep in the enclosures of the cyclopes ---------------------------
 
   syncFlocks(dt) {
@@ -556,7 +595,8 @@ export class GameScene extends Phaser.Scene {
     const sh = m.speciesId === 'cyclope' && this.shelterOf(e);
     if (sh) this.cyclopsRest(m, entry, e, sh, bounds, others, dt);
     else entry.goingIn = false;
-    if (entry.inside) return { x: entry.w.x, y: entry.w.y };
+    if (m.speciesId === 'cerbere') this.cerbereNap(entry, dt);
+    if (entry.inside || entry.nap) return { x: entry.w.x, y: entry.w.y };
     stepWander(entry.w, others, bounds, dt, Math.random);
     return { x: entry.w.x, y: entry.w.y };
   }
@@ -590,6 +630,7 @@ export class GameScene extends Phaser.Scene {
       } else {
         entry.w = null;
       }
+      if (entry.nap && (m.state !== 'enclosed' || !animated)) this.endNap(entry);
       const p = tileToScreen(x, y);
       // turn toward the walking direction (tile-space movement since last frame)
       const mdx = x - (entry.lastTX ?? x), mdy = y - (entry.lastTY ?? y);
@@ -599,8 +640,11 @@ export class GameScene extends Phaser.Scene {
       if (moving) entry.walkUntil = time + 250; // short grace so tiny stops don't flicker to idle
       if (look.directional) {
         if (moving) entry.dir = directionIndex(mdx, mdy);
-        entry.sprite.setFlipX(false).setOrigin(0.5, DIRECTIONAL_ORIGIN_Y);
-        if (animated) {
+        entry.sprite.setFlipX(false).setOrigin(0.5, directionalOriginY(m.speciesId));
+        if (animated && entry.nap) {
+          this.playNap(entry, m.speciesId);
+          entry.sprite.anims.timeScale = world.speed || 0.0001;
+        } else if (animated) {
           const kind = time < (entry.walkUntil || 0) ? 'walk' : 'idle';
           const key = `${m.speciesId}-${kind}-d${entry.dir}`;
           const cur = entry.sprite.anims.currentAnim;
@@ -627,7 +671,7 @@ export class GameScene extends Phaser.Scene {
       if (look.directional) shadow = [1.3, 1.0];
       else if (look.real) shadow = [(entry.sprite.displayWidth / 64) * 0.9, 0.9];
       entry.shadow.setPosition(p.x, p.y + (look.directional ? 1 : 6)).setDepth(p.y - 0.5).setScale(shadow[0], shadow[1]);
-      const top = look.directional ? entry.sprite.displayHeight * DIRECTIONAL_ORIGIN_Y : entry.sprite.displayHeight;
+      const top = look.directional ? entry.sprite.displayHeight * directionalOriginY(m.speciesId) : entry.sprite.displayHeight;
       this.setBubble(entry, m.state === 'escaped' && !hidden ? 'bubble-scared' : null, p, top - 10);
     }
 

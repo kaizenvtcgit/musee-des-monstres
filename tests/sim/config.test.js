@@ -8,11 +8,11 @@ describe('config', () => {
   it('every species habitat is one of the 5 habitats', () => {
     expect(HABITATS).toHaveLength(5);
     for (const s of Object.values(SPECIES)) expect(HABITATS).toContain(s.habitat);
-    expect(Object.keys(SPECIES)).toHaveLength(7);
+    expect(Object.keys(SPECIES)).toHaveLength(8);
   });
 
   it('every location lists only existing species', () => {
-    expect(Object.keys(LOCATIONS)).toHaveLength(7);
+    expect(Object.keys(LOCATIONS)).toHaveLength(8);
     for (const l of Object.values(LOCATIONS)) {
       for (const id of l.species) expect(SPECIES[id]).toBeDefined();
     }

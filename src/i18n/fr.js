@@ -49,6 +49,7 @@ export const fr = {
   'species.yeti': 'Yéti',
   'species.licorne': 'Licorne',
   'species.cyclope': 'Cyclope',
+  'species.cerbere': 'Cerbère',
   'monster.rare': '{name} rare',
   'monster.happiness': 'Bonheur : {n} %',
   'monster.hunger': 'Faim : {n} %',
@@ -62,6 +63,7 @@ export const fr = {
   'location.glacier': 'Glacier',
   'location.enchantedGlade': 'Clairière enchantée',
   'location.cyclopsIsland': 'Île des Cyclopes',
+  'location.underworld': 'Enfers',
 
   'building.expeditionBase': 'Base d\'expédition',
   'building.hatchery': 'Couveuse',

@@ -1,4 +1,5 @@
 import { CYCLOPE_SHELTER } from './cyclope.js';
+import { NAP_CLIPS } from './cerbere.js';
 
 // Realistic monster images (prepared with scripts/prepare_sprite.py).
 // Every PNG in src/assets/sprites is picked up: "<speciesId>.png" and "<speciesId>-rare.png".
@@ -21,7 +22,8 @@ export const DECOR_URLS = Object.fromEntries(
   Object.entries(decor).map(([path, url]) => [path.split('/').pop().replace('.png', ''), url]),
 );
 
-// Animated 3D models: horizontal strips of 256 px frames, "<speciesId>-<walk|idle>-d<0..7>.png".
+// Animated 3D models: horizontal strips of 256 px frames, "<speciesId>-<walk|idle>-d<0..7>.png"
+// (and other clips, e.g. the naps of cerberus: src/render/cerbere.js).
 const animFiles = import.meta.glob('../assets/anims/*.png', { eager: true, query: '?url', import: 'default' });
 export const ANIM_URLS = Object.fromEntries(
   Object.entries(animFiles).map(([path, url]) => [path.split('/').pop().replace('.png', ''), url]),
@@ -67,13 +69,14 @@ export function preloadSprites(scene) {
 // Called once after loading: one looping Phaser animation per strip (same key as the strip).
 export function createAnimations(scene) {
   for (const name of Object.keys(ANIM_URLS)) {
-    const kind = name.includes('-walk-') ? 'walk' : 'idle';
+    const kind = name.split('-').at(-2);
     if (scene.anims.exists(name)) continue;
+    const nap = NAP_CLIPS[kind];
     scene.anims.create({
       key: name,
       frames: scene.anims.generateFrameNumbers(`anim-${name}`),
-      frameRate: ANIM_FPS[kind],
-      repeat: -1,
+      frameRate: nap ? nap.fps : ANIM_FPS[kind] ?? ANIM_FPS.idle,
+      repeat: nap ? nap.repeat : -1,
     });
   }
   for (const [name, def] of Object.entries(PROP_ANIMS)) {
@@ -106,6 +109,9 @@ export function realKey(scene, key) {
 // feet centre 40 px above the bottom). d0 faces +ty (screen bottom-left), each next one turns 45 deg.
 export const DIRECTIONAL_SCALE = 0.5;
 export const DIRECTIONAL_ORIGIN_Y = 216 / 256;
+// Species rendered with their ground point elsewhere (pixel row in the 256 px frame).
+const DIRECTIONAL_ORIGIN = { cerbere: 206 };
+export const directionalOriginY = (speciesId) => (DIRECTIONAL_ORIGIN[speciesId] ?? 216) / 256;
 
 // Direction index 0..7 for a movement (dx, dy) in tile units.
 export function directionIndex(dx, dy) {
