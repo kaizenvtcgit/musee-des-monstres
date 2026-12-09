@@ -9,7 +9,9 @@ import { createWanderer, stepWander, findFreeSpot } from './wander.js';
 import {
   CYCLOPE_SHELTER, cyclopeShelterSize, shelterDoor, restSequence, nextRestDelay, SHEEP_RADIUS, sheepCount,
 } from './cyclope.js';
-import { napSequence, nextNapDelay, canStartNap } from './cerbere.js';
+import {
+  napSequence, nextNapDelay, canStartNap, CERBERE_SHELTER, cerbereShelterSize, kennelDoor, KENNEL_NAP_CHANCE, KENNEL_GIVE_UP,
+} from './cerbere.js';
 
 // Footprint of each monster on the ground (tile units), used to keep them from overlapping.
 const MONSTER_RADIUS = { dragonnet: 0.6, kraken: 0.6, spectre: 0.4, golem: 0.45, yeti: 0.45, licorne: 0.65, cyclope: 0.6, cerbere: 0.6 };
@@ -24,6 +26,11 @@ const SHELTERS = {
   cyclope: {
     key: 'img-prop-shelterCyclope', originY: CYCLOPE_SHELTER.ground.y / CYCLOPE_SHELTER.image.h,
     size: cyclopeShelterSize,
+  },
+  // his kennel, at his own scale (src/render/cerbere.js)
+  cerbere: {
+    key: 'img-prop-shelterCerbere', originY: CERBERE_SHELTER.ground.y / CERBERE_SHELTER.image.h,
+    size: cerbereShelterSize,
   },
 };
 // Feeders placed by the player with the Vasque tool (enclosure.feeder, a tile inside it).
@@ -407,11 +414,41 @@ export class GameScene extends Phaser.Scene {
   // Called while a cerberus strolls in his enclosure: now and then, at a spot he has just
   // reached, he lies down, sleeps a few breaths and gets up (src/render/cerbere.js).
   // The clips themselves are played by playNap from syncEntities.
-  cerbereNap(entry, dt) {
+  // Most naps are taken in front of his kennel: he walks there first and lies facing the enclosure.
+  cerbereNap(entry, e, bounds, others, dt) {
     if (entry.nap || !this.anims.exists('cerbere-secouche-d0')) return;
     if (entry.napIn === undefined) entry.napIn = nextNapDelay(Math.random);
     entry.napIn -= dt;
-    if (entry.napIn <= 0 && canStartNap(entry.w)) entry.nap = { steps: napSequence(Math.random), i: 0, playing: false };
+    if (entry.napIn > 0) return;
+    const w = entry.w;
+    const start = () => {
+      entry.toKennel = undefined;
+      entry.nap = { steps: napSequence(Math.random), i: 0, playing: false };
+    };
+    if (entry.toKennel === undefined) {
+      const sh = this.shelterOf(e);
+      const door = sh && kennelDoor(sh, w.r);
+      const ok = door && door.y <= bounds.maxY && Math.random() < KENNEL_NAP_CHANCE;
+      entry.toKennel = ok ? { door, t: 0 } : null;
+    }
+    const k = entry.toKennel;
+    if (!k) { if (canStartNap(w)) start(); return; }
+    k.t += dt;
+    if (Math.hypot(w.x - k.door.x, w.y - k.door.y) < 0.15) {
+      w.goal = null;
+      entry.dir = 0; // facing +ty, his back to the kennel
+      start();
+      return;
+    }
+    if (k.t > KENNEL_GIVE_UP) { entry.toKennel = null; return; } // blocked: nap where he stops
+    w.rest = Math.min(w.rest, 1); // no long pause on the way
+    if (w.y >= k.door.y - 0.05) {
+      // in front of the kennel: straight to the opening
+      if (w.rest <= 0) w.goal = k.door;
+    } else if (!w.goal && w.rest <= 0) {
+      // beside it: first stroll to a spot in front of it
+      w.goal = findFreeSpot({ ...bounds, minY: k.door.y }, others, w.r, Math.random);
+    }
   }
 
   playNap(entry, speciesId) {
@@ -437,6 +474,7 @@ export class GameScene extends Phaser.Scene {
     entry.nap = null;
     if (nap.onDone) entry.sprite.off('animationcomplete', nap.onDone);
     entry.napIn = nextNapDelay(Math.random);
+    entry.toKennel = undefined;
     if (entry.w) entry.w.rest = 0.5 + Math.random();
   }
 
@@ -595,7 +633,7 @@ export class GameScene extends Phaser.Scene {
     const sh = m.speciesId === 'cyclope' && this.shelterOf(e);
     if (sh) this.cyclopsRest(m, entry, e, sh, bounds, others, dt);
     else entry.goingIn = false;
-    if (m.speciesId === 'cerbere') this.cerbereNap(entry, dt);
+    if (m.speciesId === 'cerbere') this.cerbereNap(entry, e, bounds, others, dt);
     if (entry.inside || entry.nap) return { x: entry.w.x, y: entry.w.y };
     stepWander(entry.w, others, bounds, dt, Math.random);
     return { x: entry.w.x, y: entry.w.y };
