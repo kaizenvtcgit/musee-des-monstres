@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { napSequence, nextNapDelay, canStartNap, NAP_CLIPS, cerbereShelterSize, kennelDoor } from '../../src/render/cerbere.js';
+import { napSequence, nextNapDelay, canStartNap, NAP_CLIPS, cerbereShelterSize, kennelDoor, kennelSequence } from '../../src/render/cerbere.js';
 
 describe('cerbere', () => {
   it('lies down, sleeps a few breaths, then gets up', () => {
@@ -30,5 +30,13 @@ describe('niche du cerbère', () => {
     const d = kennelDoor(sh, 0.6);
     expect(d.x).toBe(sh.x);
     expect(d.y - sh.y).toBeGreaterThan(sh.radius + 0.6);
+  });
+});
+
+describe('dans la niche', () => {
+  it('goes in, turns round, sleeps, gets up and comes out', () => {
+    const steps = kennelSequence(() => 0);
+    expect(steps.map((s) => s.clip)).toEqual(['entre', 'demitour', 'secouche', 'couche', 'sereleve', 'sort']);
+    expect(steps[3].repeat).toBeGreaterThanOrEqual(3);
   });
 });

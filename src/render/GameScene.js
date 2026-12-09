@@ -11,6 +11,7 @@ import {
 } from './cyclope.js';
 import {
   napSequence, nextNapDelay, canStartNap, CERBERE_SHELTER, cerbereShelterSize, kennelDoor, KENNEL_NAP_CHANCE, KENNEL_GIVE_UP,
+  kennelSequence, KENNEL_INSIDE_CHANCE,
 } from './cerbere.js';
 
 // Footprint of each monster on the ground (tile units), used to keep them from overlapping.
@@ -322,7 +323,7 @@ export class GameScene extends Phaser.Scene {
       }
       img.setPosition(p.x, p.y).setScale(sh.scale).setDepth(p.y);
       if (guest) {
-        const C = CYCLOPE_SHELTER;
+        const C = guest.frames;
         guest.overlay
           .setPosition(p.x + (C.crop.x - C.ground.x) * sh.scale, p.y + (C.crop.y - C.ground.y) * sh.scale)
           .setScale(sh.scale).setDepth(p.y + 0.1);
@@ -376,7 +377,7 @@ export class GameScene extends Phaser.Scene {
     entry.goingIn = false;
     entry.inside = true;
     const overlay = this.add.sprite(0, 0, 'cyabri-assoit', 0).setOrigin(0, 0);
-    this.shelterGuests.set(e.id, { monsterId: m.id, overlay });
+    this.shelterGuests.set(e.id, { monsterId: m.id, overlay, frames: CYCLOPE_SHELTER });
     const steps = restSequence(Math.random);
     let i = 0;
     const next = () => {
@@ -400,13 +401,44 @@ export class GameScene extends Phaser.Scene {
     if (!entry) return;
     entry.inside = false;
     entry.goingIn = false;
-    entry.restIn = nextRestDelay(Math.random);
     const e = this.world.builder.enclosures.get(encId);
     const sh = e && this.shelterOf(e);
+    if (guest.frames === CERBERE_SHELTER) {
+      // the cerberus comes out facing the enclosure
+      entry.napIn = nextNapDelay(Math.random);
+      entry.toKennel = undefined;
+      entry.dir = 0;
+      if (sh && entry.w) {
+        const door = kennelDoor(sh, entry.w.r);
+        Object.assign(entry.w, { ...door, goal: null, rest: 1 + Math.random() * 2 });
+        // not a step: don't turn toward where he was drawn before
+        entry.lastTX = door.x;
+        entry.lastTY = door.y;
+      }
+      return;
+    }
+    entry.restIn = nextRestDelay(Math.random);
     if (sh && entry.w) {
       const door = shelterDoor(sh, MONSTER_RADIUS.cyclope);
       Object.assign(entry.w, { x: door.x, y: door.y, goal: null, rest: 1 + Math.random() * 2 });
     }
+  }
+
+  // The cerberus goes into his kennel, sleeps there and comes out (src/render/cerbere.js).
+  enterKennel(m, entry, e) {
+    entry.toKennel = undefined;
+    entry.inside = true;
+    const overlay = this.add.sprite(0, 0, 'cbniche-entre', 0).setOrigin(0, 0);
+    this.shelterGuests.set(e.id, { monsterId: m.id, overlay, frames: CERBERE_SHELTER });
+    const steps = kennelSequence(Math.random);
+    let i = 0;
+    const next = () => {
+      if (i >= steps.length) { this.leaveShelter(e.id); return; }
+      const st = steps[i++];
+      overlay.play({ key: `cbniche-${st.clip}`, repeat: st.repeat ?? 0 });
+    };
+    overlay.on('animationcomplete', next);
+    next();
   }
 
   // ---- cerberus napping where he stopped ---------------------------------
@@ -415,8 +447,8 @@ export class GameScene extends Phaser.Scene {
   // reached, he lies down, sleeps a few breaths and gets up (src/render/cerbere.js).
   // The clips themselves are played by playNap from syncEntities.
   // Most naps are taken in front of his kennel: he walks there first and lies facing the enclosure.
-  cerbereNap(entry, e, bounds, others, dt) {
-    if (entry.nap || !this.anims.exists('cerbere-secouche-d0')) return;
+  cerbereNap(m, entry, e, bounds, others, dt) {
+    if (entry.nap || entry.inside || !this.anims.exists('cerbere-secouche-d0')) return;
     if (entry.napIn === undefined) entry.napIn = nextNapDelay(Math.random);
     entry.napIn -= dt;
     if (entry.napIn > 0) return;
@@ -429,13 +461,15 @@ export class GameScene extends Phaser.Scene {
       const sh = this.shelterOf(e);
       const door = sh && kennelDoor(sh, w.r);
       const ok = door && door.y <= bounds.maxY && Math.random() < KENNEL_NAP_CHANCE;
-      entry.toKennel = ok ? { door, t: 0 } : null;
+      const inside = this.anims.exists('cbniche-entre') && Math.random() < KENNEL_INSIDE_CHANCE;
+      entry.toKennel = ok ? { door, t: 0, inside } : null;
     }
     const k = entry.toKennel;
     if (!k) { if (canStartNap(w)) start(); return; }
     k.t += dt;
     if (Math.hypot(w.x - k.door.x, w.y - k.door.y) < 0.15) {
       w.goal = null;
+      if (k.inside && !this.shelterGuests.has(e.id)) { this.enterKennel(m, entry, e); return; }
       entry.dir = 0; // facing +ty, his back to the kennel
       start();
       return;
@@ -633,7 +667,7 @@ export class GameScene extends Phaser.Scene {
     const sh = m.speciesId === 'cyclope' && this.shelterOf(e);
     if (sh) this.cyclopsRest(m, entry, e, sh, bounds, others, dt);
     else entry.goingIn = false;
-    if (m.speciesId === 'cerbere') this.cerbereNap(entry, e, bounds, others, dt);
+    if (m.speciesId === 'cerbere') this.cerbereNap(m, entry, e, bounds, others, dt);
     if (entry.inside || entry.nap) return { x: entry.w.x, y: entry.w.y };
     stepWander(entry.w, others, bounds, dt, Math.random);
     return { x: entry.w.x, y: entry.w.y };
