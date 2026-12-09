@@ -2,13 +2,16 @@ import Phaser from 'phaser';
 import { tileToScreen, screenToTile } from '../sim/iso.js';
 import { generateTextures } from './textures.js';
 import {
-  preloadSprites, resolveMonsterTexture, realKey, directionIndex, DIRECTIONAL_ORIGIN_Y,
+  preloadSprites, resolveMonsterTexture, realKey, directionIndex, DIRECTIONAL_ORIGIN_Y, DIRECTIONAL_SCALE,
   createAnimations, hasAnimation,
 } from './sprites.js';
 import { createWanderer, stepWander, findFreeSpot } from './wander.js';
+import {
+  CYCLOPE_SHELTER, cyclopeShelterSize, shelterDoor, restSequence, nextRestDelay, SHEEP_RADIUS, sheepCount,
+} from './cyclope.js';
 
 // Footprint of each monster on the ground (tile units), used to keep them from overlapping.
-const MONSTER_RADIUS = { dragonnet: 0.6, kraken: 0.6, spectre: 0.4, golem: 0.45, yeti: 0.45, licorne: 0.65 };
+const MONSTER_RADIUS = { dragonnet: 0.6, kraken: 0.6, spectre: 0.4, golem: 0.45, yeti: 0.45, licorne: 0.65, cyclope: 0.6 };
 
 // Shelters drawn in the back corner (x0, y0) of an enclosure holding the species. The Blender
 // render covers a 2x2 tile footprint at scale 0.5 (2x the in-game size); originY puts the
@@ -16,6 +19,11 @@ const MONSTER_RADIUS = { dragonnet: 0.6, kraken: 0.6, spectre: 0.4, golem: 0.45,
 const SHELTERS = {
   licorne: { key: 'img-prop-shelterLicorne', originY: 199 / 258 },
   minotaure: { key: 'img-prop-shelterMinotaure', originY: 158 / 234 },
+  // 4x4 tiles, with a bed inside (src/render/cyclope.js)
+  cyclope: {
+    key: 'img-prop-shelterCyclope', originY: CYCLOPE_SHELTER.ground.y / CYCLOPE_SHELTER.image.h,
+    size: cyclopeShelterSize,
+  },
 };
 // Feeders placed by the player with the Vasque tool (enclosure.feeder, a tile inside it).
 // Spectres: a stone basin filled with spectral essences. The basin is full while the
@@ -74,6 +82,8 @@ export class GameScene extends Phaser.Scene {
     this.buildingSprites = new Map();
     this.shelterSprites = new Map(); // enclosure id -> image
     this.feederSprites = new Map(); // enclosure id -> { sprite, full }
+    this.shelterGuests = new Map(); // enclosure id -> { monsterId, overlay } (a cyclops in his bed)
+    this.flocks = new Map(); // enclosure id -> { sheep: [{ sprite, shadow, w, dir }] }
     this.entitySprites = new Map(); // id -> { sprite, bubble, kind }
     this.lastGridVersion = -1;
     this.createSurroundings();
@@ -176,7 +186,9 @@ export class GameScene extends Phaser.Scene {
     }
     this.syncShelters();
     this.syncFeeders();
-    this.syncEntities(time, Math.min(delta / 1000, 0.1) * this.world.speed);
+    const dt = Math.min(delta / 1000, 0.1) * this.world.speed;
+    this.syncEntities(time, dt);
+    this.syncFlocks(dt);
     this.moveCameraWithKeys(delta);
     this.ui.update();
   }
@@ -281,7 +293,7 @@ export class GameScene extends Phaser.Scene {
   // The shelter of an enclosure ({ key, originY, radius, x, y } in tile units), or null.
   shelterOf(e) {
     const def = e && SHELTERS[e.speciesId];
-    const size = def && shelterSize(e);
+    const size = def && (def.size ? def.size(e) : shelterSize(e));
     if (!size || !this.textures.exists(def.key)) return null;
     return { ...def, ...size, x: e.x0 + size.offset, y: e.y0 + size.offset };
   }
@@ -294,12 +306,20 @@ export class GameScene extends Phaser.Scene {
       alive.add(e.id);
       let img = this.shelterSprites.get(e.id);
       const p = tileToScreen(sh.x, sh.y);
+      const guest = this.shelterGuests.get(e.id);
       if (img && img.texture.key !== sh.key) { img.destroy(); img = null; }
       if (!img) {
         img = this.add.image(p.x, p.y, sh.key).setOrigin(0.5, sh.originY);
         this.shelterSprites.set(e.id, img);
       }
       img.setPosition(p.x, p.y).setScale(sh.scale).setDepth(p.y);
+      if (guest) {
+        const C = CYCLOPE_SHELTER;
+        guest.overlay
+          .setPosition(p.x + (C.crop.x - C.ground.x) * sh.scale, p.y + (C.crop.y - C.ground.y) * sh.scale)
+          .setScale(sh.scale).setDepth(p.y + 0.1);
+        guest.overlay.anims.timeScale = this.world.speed || 0.0001;
+      }
     }
     for (const [id, img] of this.shelterSprites) {
       if (!alive.has(id)) {
@@ -307,6 +327,163 @@ export class GameScene extends Phaser.Scene {
         this.shelterSprites.delete(id);
       }
     }
+    // a guest whose shelter is gone, or who left the enclosure (escaped, stored...), gets out
+    for (const [encId, guest] of this.shelterGuests) {
+      const m = this.world.monsters.get(guest.monsterId);
+      if (!alive.has(encId) || !m || m.state !== 'enclosed' || m.enclosureId !== encId) this.leaveShelter(encId);
+    }
+  }
+
+  // ---- the cyclops resting in his bed -------------------------------------
+
+  // Called while a cyclops strolls in an enclosure with a shelter: now and then he walks to the
+  // opening, goes in, sits on the bed or sleeps (src/render/cyclope.js), then comes out.
+  cyclopsRest(m, entry, e, sh, bounds, others, dt) {
+    if (entry.inside) return;
+    const door = shelterDoor(sh, MONSTER_RADIUS.cyclope);
+    const doorOk = door.y <= bounds.maxY && this.textures.exists('cyabri-assoit');
+    if (entry.restIn === undefined) entry.restIn = nextRestDelay(Math.random);
+    if (!entry.goingIn) {
+      entry.restIn -= dt;
+      if (entry.restIn <= 0) {
+        if (!doorOk || this.shelterGuests.has(e.id)) entry.restIn = 10;
+        else entry.goingIn = true;
+      }
+      return;
+    }
+    const w = entry.w;
+    if (!doorOk || this.shelterGuests.has(e.id)) { entry.goingIn = false; entry.restIn = 10; return; }
+    if (Math.hypot(w.x - door.x, w.y - door.y) < 0.15) { this.enterShelter(m, entry, e); return; }
+    w.rest = Math.min(w.rest, 1); // no long pause on the way (a short one when someone is in the way)
+    if (w.y >= door.y - 0.05) {
+      // in front of the hut: straight to the opening
+      if (w.rest <= 0) w.goal = door;
+    } else if (!w.goal && w.rest <= 0) {
+      // beside it: first stroll to a spot in front of it (another one if the way is blocked)
+      w.goal = findFreeSpot({ ...bounds, minY: door.y }, others, w.r, Math.random);
+    }
+  }
+
+  enterShelter(m, entry, e) {
+    entry.goingIn = false;
+    entry.inside = true;
+    const overlay = this.add.sprite(0, 0, 'cyabri-assoit', 0).setOrigin(0, 0);
+    this.shelterGuests.set(e.id, { monsterId: m.id, overlay });
+    const steps = restSequence(Math.random);
+    let i = 0;
+    const next = () => {
+      if (i >= steps.length) { this.leaveShelter(e.id); return; }
+      const st = steps[i++];
+      overlay.play({ key: `cyabri-${st.clip}${st.reverse ? '-rev' : ''}`, repeat: st.repeat ?? 0 });
+    };
+    overlay.on('animationcomplete', next);
+    next();
+  }
+
+  leaveShelter(encId) {
+    const guest = this.shelterGuests.get(encId);
+    if (!guest) return;
+    this.shelterGuests.delete(encId);
+    const o = guest.overlay;
+    o.off('animationcomplete');
+    o.setVisible(false);
+    this.time.delayedCall(0, () => o.destroy()); // may be called from the overlay's own event
+    const entry = this.entitySprites.get(guest.monsterId);
+    if (!entry) return;
+    entry.inside = false;
+    entry.goingIn = false;
+    entry.restIn = nextRestDelay(Math.random);
+    const e = this.world.builder.enclosures.get(encId);
+    const sh = e && this.shelterOf(e);
+    if (sh && entry.w) {
+      const door = shelterDoor(sh, MONSTER_RADIUS.cyclope);
+      Object.assign(entry.w, { x: door.x, y: door.y, goal: null, rest: 1 + Math.random() * 2 });
+    }
+  }
+
+  // ---- sheep in the enclosures of the cyclopes ---------------------------
+
+  syncFlocks(dt) {
+    const alive = new Set();
+    const ready = hasAnimation(this, 'mouton');
+    for (const e of this.world.builder.enclosures.values()) {
+      const want = ready && e.speciesId === 'cyclope' && e.monsterIds.length > 0 ? sheepCount(e) : 0;
+      if (!want) continue;
+      alive.add(e.id);
+      let fl = this.flocks.get(e.id);
+      if (!fl) { fl = { sheep: [] }; this.flocks.set(e.id, fl); }
+      while (fl.sheep.length > want) this.destroySheep(fl.sheep.pop());
+      const bounds = this.enclosureBounds(e);
+      const fixed = this.enclosureObstacles(e, null);
+      // the sheep leave the cyclops's way in free
+      const sh = this.shelterOf(e);
+      if (sh) fixed.push({ ...shelterDoor(sh, MONSTER_RADIUS.cyclope), r: 0.7 });
+      while (fl.sheep.length < want) {
+        const others = [...fixed, ...fl.sheep.map((s) => s.w)];
+        const w = createWanderer(findFreeSpot(bounds, others, SHEEP_RADIUS, Math.random), SHEEP_RADIUS);
+        w.rest = Math.random() * 4;
+        const sprite = this.add.sprite(0, 0, 'anim-mouton-idle-d0').setOrigin(0.5, DIRECTIONAL_ORIGIN_Y).setScale(DIRECTIONAL_SCALE);
+        const shadow = this.add.image(0, 0, 'shadow').setScale(0.9, 0.7);
+        fl.sheep.push({ sprite, shadow, w, dir: Math.floor(Math.random() * 8), lastX: w.x, lastY: w.y, walkFor: 0 });
+      }
+      for (const s of fl.sheep) {
+        const w = s.w;
+        if (w.x < bounds.minX || w.x > bounds.maxX || w.y < bounds.minY || w.y > bounds.maxY) {
+          // the enclosure shrank: put the sheep back inside
+          Object.assign(w, findFreeSpot(bounds, fixed, SHEEP_RADIUS, Math.random), { goal: null, rest: 1 });
+        }
+        const others = [...fixed, ...fl.sheep.filter((o) => o !== s).map((o) => o.w)];
+        stepWander(w, others, bounds, dt, Math.random);
+        const dx = w.x - s.lastX, dy = w.y - s.lastY;
+        s.lastX = w.x; s.lastY = w.y;
+        if (Math.hypot(dx, dy) > 0.0015) { s.dir = directionIndex(dx, dy); s.walkFor = 0.25; }
+        else s.walkFor -= dt;
+        const kind = s.walkFor > 0 ? 'walk' : 'idle';
+        const key = `mouton-${kind}-d${s.dir}`;
+        const cur = s.sprite.anims.currentAnim;
+        if (!cur || cur.key !== key) {
+          const sameKind = cur && cur.key.includes(`-${kind}-`);
+          s.sprite.play({ key, startFrame: sameKind ? s.sprite.anims.currentFrame.index - 1 : Math.floor(Math.random() * 4) });
+        }
+        s.sprite.anims.timeScale = this.world.speed || 0.0001;
+        const p = tileToScreen(w.x, w.y);
+        s.sprite.setPosition(p.x, p.y).setDepth(p.y);
+        s.shadow.setPosition(p.x, p.y + 1).setDepth(p.y - 0.5);
+      }
+    }
+    for (const [id, fl] of this.flocks) {
+      if (alive.has(id)) continue;
+      for (const s of fl.sheep) this.destroySheep(s);
+      this.flocks.delete(id);
+    }
+  }
+
+  destroySheep(s) {
+    s.sprite.destroy();
+    s.shadow.destroy();
+  }
+
+  enclosureBounds(e) {
+    return { minX: e.x0 - 0.1, maxX: e.x1 + 0.1, minY: e.y0 - 0.1, maxY: e.y1 + 0.1 };
+  }
+
+  // Circles the creatures of an enclosure walk around: shelter, feeder, the monsters strolling
+  // in it (except `self`) and, unless asked not to, its sheep.
+  enclosureObstacles(e, self, withSheep = false) {
+    const others = [];
+    for (const id of e.monsterIds) {
+      if (id === self) continue;
+      const o = this.entitySprites.get(id);
+      if (o && o.w && o.wEnc === e.id && !o.inside) others.push(o.w);
+    }
+    const sh = this.shelterOf(e);
+    if (sh) others.push({ x: sh.x, y: sh.y, r: sh.radius });
+    if (sh && sh.corners) for (const [dx, dy, r] of sh.corners) others.push({ x: sh.x + dx, y: sh.y + dy, r });
+    const fd = this.feederOf(e);
+    if (fd) others.push({ x: fd.x, y: fd.y, r: fd.radius });
+    const fl = withSheep && this.flocks.get(e.id);
+    if (fl) for (const s of fl.sheep) others.push(s.w);
+    return others;
   }
 
   // The feeder of an enclosure ({ prefix, originY, scale, radius, x, y } in tile units), or null.
@@ -367,22 +544,19 @@ export class GameScene extends Phaser.Scene {
   // rest, repeat, never through another monster of the same enclosure. Returns the drawn position.
   wanderInEnclosure(m, entry, e, dt) {
     const r = MONSTER_RADIUS[m.speciesId] ?? 0.5;
-    const bounds = { minX: e.x0 - 0.1, maxX: e.x1 + 0.1, minY: e.y0 - 0.1, maxY: e.y1 + 0.1 };
-    const others = [];
-    for (const id of e.monsterIds) {
-      if (id === m.id) continue;
-      const o = this.entitySprites.get(id);
-      if (o && o.w && o.wEnc === e.id) others.push(o.w);
-    }
-    const sh = this.shelterOf(e);
-    if (sh) others.push({ x: sh.x, y: sh.y, r: sh.radius });
-    const fd = this.feederOf(e);
-    if (fd) others.push({ x: fd.x, y: fd.y, r: fd.radius });
+    const bounds = this.enclosureBounds(e);
+    const others = this.enclosureObstacles(e, m.id, true);
     if (!entry.w || entry.wEnc !== e.id) {
       entry.wEnc = e.id;
       entry.w = createWanderer(findFreeSpot(bounds, others, r, Math.random), r);
       entry.w.rest = Math.random() * 3;
+      entry.inside = false;
+      entry.goingIn = false;
     }
+    const sh = m.speciesId === 'cyclope' && this.shelterOf(e);
+    if (sh) this.cyclopsRest(m, entry, e, sh, bounds, others, dt);
+    else entry.goingIn = false;
+    if (entry.inside) return { x: entry.w.x, y: entry.w.y };
     stepWander(entry.w, others, bounds, dt, Math.random);
     return { x: entry.w.x, y: entry.w.y };
   }
@@ -405,6 +579,10 @@ export class GameScene extends Phaser.Scene {
       if (look.tint) entry.sprite.setTint(look.tint);
       else entry.sprite.clearTint();
       if (!entry.shadow) entry.shadow = this.add.image(0, 0, 'shadow');
+      // a cyclops in his bed is drawn by the shelter (what the opening lets you see of him)
+      const hidden = !!entry.inside && m.state === 'enclosed';
+      entry.sprite.setVisible(!hidden);
+      entry.shadow.setVisible(!hidden);
       let x = m.pos.x, y = m.pos.y;
       if (m.state === 'enclosed') {
         const e = world.builder.enclosures.get(m.enclosureId);
@@ -450,7 +628,7 @@ export class GameScene extends Phaser.Scene {
       else if (look.real) shadow = [(entry.sprite.displayWidth / 64) * 0.9, 0.9];
       entry.shadow.setPosition(p.x, p.y + (look.directional ? 1 : 6)).setDepth(p.y - 0.5).setScale(shadow[0], shadow[1]);
       const top = look.directional ? entry.sprite.displayHeight * DIRECTIONAL_ORIGIN_Y : entry.sprite.displayHeight;
-      this.setBubble(entry, m.state === 'escaped' ? 'bubble-scared' : null, p, top - 10);
+      this.setBubble(entry, m.state === 'escaped' && !hidden ? 'bubble-scared' : null, p, top - 10);
     }
 
     for (const v of world.visitors) {

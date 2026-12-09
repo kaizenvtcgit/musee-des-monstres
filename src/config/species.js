@@ -7,6 +7,8 @@ export const SPECIES = {
   golem: { id: 'golem', habitat: 'forest', minArea: 4, appeal: 4, decayPerMin: 1.5, special: null },
   yeti: { id: 'yeti', habitat: 'ice', minArea: 8, appeal: 7, decayPerMin: 3, special: 'lovesVisitors' },
   licorne: { id: 'licorne', habitat: 'forest', minArea: 8, appeal: 9, decayPerMin: 3, special: null },
+  // the giant shepherd: needs room for his shelter (4x4 tiles) and his sheep
+  cyclope: { id: 'cyclope', habitat: 'forest', minArea: 20, appeal: 10, decayPerMin: 2.5, special: null },
 };
 
 export const LOCATIONS = {
@@ -16,4 +18,5 @@ export const LOCATIONS = {
   ancientForest: { id: 'ancientForest', species: ['golem'], durationSec: 60 },
   glacier: { id: 'glacier', species: ['yeti'], durationSec: 180 },
   enchantedGlade: { id: 'enchantedGlade', species: ['licorne'], durationSec: 150 },
+  cyclopsIsland: { id: 'cyclopsIsland', species: ['cyclope'], durationSec: 200 },
 };

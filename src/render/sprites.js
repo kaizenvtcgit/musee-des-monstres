@@ -1,3 +1,5 @@
+import { CYCLOPE_SHELTER } from './cyclope.js';
+
 // Realistic monster images (prepared with scripts/prepare_sprite.py).
 // Every PNG in src/assets/sprites is picked up: "<speciesId>.png" and "<speciesId>-rare.png".
 const files = import.meta.glob('../assets/sprites/*.png', { eager: true, query: '?url', import: 'default' });
@@ -41,6 +43,13 @@ const PROP_ANIMS = {
   'vasque-absorption': { fps: 3, repeat: 0 },
 };
 
+// The cyclops in his bed, drawn over the cut-away shelter (src/render/cyclope.js):
+// grids of frames "<clip>.png" in src/assets/abri-cyclope.
+const cyShelterFiles = import.meta.glob('../assets/abri-cyclope/*.png', { eager: true, query: '?url', import: 'default' });
+export const CY_SHELTER_URLS = Object.fromEntries(
+  Object.entries(cyShelterFiles).map(([path, url]) => [path.split('/').pop().replace('.png', ''), url]),
+);
+
 export function preloadSprites(scene) {
   for (const [name, url] of Object.entries(SPRITE_URLS)) scene.load.image(`real-${name}`, url);
   for (const [name, url] of Object.entries(DECOR_URLS)) scene.load.image(`img-${name}`, url);
@@ -49,6 +58,9 @@ export function preloadSprites(scene) {
   }
   for (const [name, url] of Object.entries(PROP_ANIM_URLS)) {
     scene.load.spritesheet(`prop-${name}`, url, { frameWidth: PROP_FRAME.width, frameHeight: PROP_FRAME.height });
+  }
+  for (const [name, url] of Object.entries(CY_SHELTER_URLS)) {
+    scene.load.spritesheet(`cyabri-${name}`, url, { frameWidth: CYCLOPE_SHELTER.frame.w, frameHeight: CYCLOPE_SHELTER.frame.h });
   }
 }
 
@@ -67,6 +79,14 @@ export function createAnimations(scene) {
   for (const [name, def] of Object.entries(PROP_ANIMS)) {
     if (scene.anims.exists(name) || !scene.textures.exists(`prop-${name}`)) continue;
     scene.anims.create({ key: name, frames: scene.anims.generateFrameNumbers(`prop-${name}`), frameRate: def.fps, repeat: def.repeat });
+  }
+  // each bed clip also exists played backwards ("<clip>-rev"): getting up the way he lay down
+  for (const [name, def] of Object.entries(CYCLOPE_SHELTER.clips)) {
+    const tex = `cyabri-${name}`;
+    if (!scene.textures.exists(tex) || scene.anims.exists(tex)) continue;
+    const frames = scene.anims.generateFrameNumbers(tex, { start: 0, end: def.frames - 1 });
+    scene.anims.create({ key: tex, frames, frameRate: def.fps, repeat: 0 });
+    scene.anims.create({ key: `${tex}-rev`, frames: [...frames].reverse(), frameRate: def.fps, repeat: 0 });
   }
 }
 

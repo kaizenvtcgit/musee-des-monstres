@@ -48,6 +48,7 @@ export const fr = {
   'species.golem': 'Golem de mousse',
   'species.yeti': 'Yéti',
   'species.licorne': 'Licorne',
+  'species.cyclope': 'Cyclope',
   'monster.rare': '{name} rare',
   'monster.happiness': 'Bonheur : {n} %',
   'monster.hunger': 'Faim : {n} %',
@@ -60,6 +61,7 @@ export const fr = {
   'location.ancientForest': 'Forêt ancienne',
   'location.glacier': 'Glacier',
   'location.enchantedGlade': 'Clairière enchantée',
+  'location.cyclopsIsland': 'Île des Cyclopes',
 
   'building.expeditionBase': 'Base d\'expédition',
   'building.hatchery': 'Couveuse',
