@@ -3,7 +3,7 @@ from mathutils import Vector
 from mathutils.kdtree import KDTree
 S='/tmp/claude-0/-home-user/d2b1631a-95a8-5d17-a588-e63f92cdcee3/scratchpad/troll/'
 bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=S+'troll-pierre.glb')
+bpy.ops.import_scene.gltf(filepath=S+'troll-tete.glb')
 body=[o for o in bpy.context.scene.objects if o.type=='MESH'][0]
 for o in list(bpy.context.scene.objects):
     if o!=body: bpy.data.objects.remove(o)
@@ -111,13 +111,19 @@ for v in V:
     if v.index in stone: continue
     hw=sum(g.weight for g in v.groups if g.group in (tg.index,jg.index,vg['Cou'].index))
     if hw<0.4: continue
-    w=ssf(-0.40,-0.55,y)*(1-ssf(1.70,1.74,z))*ssf(0.32,0.22,abs(x))
+    w=ssf(-0.40,-0.55,y)*(1-ssf(1.668,1.690,z))*ssf(0.32,0.22,abs(x))
     if w<=0.001: continue
     n+=1
     for g in list(v.groups):
         if g.group!=jg.index: g.weight*=(1-w)
     jg.add([v.index],w,'REPLACE')
 print('jaw',n)
+def matverts(prefix):
+    ids=[i for i,m in enumerate(me.materials) if m.name.startswith(prefix)]; r=set()
+    for p in me.polygons:
+        if p.material_index in ids: r.update(p.vertices)
+    return r
+setonly(matverts('ivoire'),'Machoire'); setonly(matverts('Yeux'),'Tete')
 md=body.modifiers.new('Armature','ARMATURE'); md.object=ao; body.parent=ao
 print('unweighted',sum(1 for v in V if not any(g.weight>0.01 for g in v.groups)))
 bpy.ops.wm.save_as_mainfile(filepath=S+'rig/rig0.blend')
