@@ -92,41 +92,53 @@ def renifle(p,t):
     for s in 'LR': p.leg(s,ANK[s]+FWD*(0.10 if s=='R' else -0.04)*g)
 clip('Renifle',5.4,renifle,True)
 
-# ---------- S'assoit / assis endormi / se relève ----------
-SIT=dict(dz=-0.74,pitch=-6)
-def sitLegs(p,k):
-    for s in 'LR':
-        tgt=ANK[s]+Vector((SX[s]*0.08,-0.62,0.0))
-        p.leg(s,ANK[s].lerp(tgt,k),fpitch=-40*k,toe=0,knee_out=0.35)
-def sitPose(p,k,hand,lean=0):
-    """k : 0 debout -> 1 assis ; hand : main droite posée au sol pour se retenir."""
-    kd=ss(0,0.6,k); kl=ss(0.25,1,k)
-    p.body(dz=SIT['dz']*k,pitch=D(lerp(0,18,kd*(1-kl))+SIT['pitch']*kl+lean),dy=0.10*kl)
-    p.spine(pitch=lerp(0,12,kd*(1-kl))+6*kl)
-    p.arm('R',fwd=lerp(5,28,hand),out=lerp(4,26,hand),elbow=lerp(14,5,hand),wrist=50*hand,curl=10)
-sit_arms_rest=lambda p,k:p.arm('L',fwd=lerp(5,34,k),out=lerp(4,12,k),elbow=lerp(14,50,k),curl=lerp(10,25,k))
+# ---------- S'assoit (sur une souche, comme un humain) / assis endormi / se relève ----------
+# assis : cuisses horizontales, genoux à angle droit au-dessus des chevilles, pieds à plat
+SIT_DY,SIT_DZ=0.38,-0.40
+def sitPose(p,k,lean,hands,yaw=0):
+    """k : 0 debout -> 1 assis ; lean : penché en avant (degrés, en plus) ; hands : mains sur les cuisses."""
+    p.body(dz=SIT_DZ*k,dy=SIT_DY*k,pitch=D(lean),yaw=D(yaw))
+    p.spine(pitch=lean*0.4)
+    for s_ in 'LR':
+        p.leg(s_,ANK[s_]+FWD*0.04*k,knee_out=0.25)
+    handsOnKnees(p,hands)
+def handsOnKnees(p,hands,lift=0):
+    """pose les mains sur le haut des genoux (hands = 0..1 mélange avec les bras pendants)."""
+    for s_ in 'LR':
+        q=Pose(); q.q=dict(p.q); q.loc=p.loc.copy(); q.arm(s_,fwd=5,out=4,elbow=14,curl=10)
+        W=q.fk(); free=W['Main.'+s_].translation
+        knee=p.fk()['Jambe.'+s_].translation
+        tgt=knee+Vector((SX[s_]*0.06,0.14,0.16+lift))
+        Wn=p.fk()['AvantBras.'+s_].translation
+        wr=W['AvantBras.'+s_].translation  # (non utilisé : on interpole les cibles)
+        w_free=W['Main.'+s_].translation; w_free=q.fk()['Main.'+s_].translation
+        base=q.fk()['Main.'+s_].translation
+        target=base.lerp(tgt,hands)
+        hd=Vector((0,0,-1)).lerp(Vector((SX[s_]*0.1,-0.75,-0.65)),hands)
+        if hands<0.01: p.arm(s_,fwd=5,out=4,elbow=14,curl=10)
+        else: p.armIK(s_,target,hd)
 def secouche(p,t):
-    k=ss(0.3,2.2,t); hand=env(t,0.4,1.0,1.9,2.6)
-    sitPose(p,k,hand); sit_arms_rest(p,k)
-    if hand<0.01: p.arm('R',fwd=lerp(5,34,k),out=lerp(4,12,k),elbow=lerp(14,50,k),curl=lerp(10,25,k))
-    p.head(pitch=-8*hand+6*k,yaw=-10*hand)
-    p.jaw(4); sitLegs(p,ss(0.2,1.9,t))
+    k=ss(0.5,1.9,t)                                 # descend
+    lean=22*env(t,0.2,0.8,1.7,2.5)-4*ss(1.7,2.5,t)  # se penche pour garder l'équilibre puis se redresse
+    sitPose(p,k,lean,ss(0.3,1.2,t))
+    p.head(pitch=-lean*0.5,neck=0)
+    p.jaw(4)
 clip('SeCouche',2.8,secouche)
 def couche(p,t):
     T=4.0; w=2*PI*t/T; br=math.sin(w)
-    sitPose(p,1,0,lean=1.5*br)
-    for s in 'LR': p.arm(s,fwd=34,out=12,elbow=50,curl=25,clav=2*br)
-    p.spine(pitch=6+3*br)
-    p.head(neck=14,pitch=26-4*br,tilt=8,yaw=-6)
+    sitPose(p,1,-4+2*br,1)
+    p.spine(pitch=4+3*br)
+    p.head(neck=18,pitch=30-4*br,tilt=10,yaw=-8)
     p.jaw(6+8*max(0,br))
-    sitLegs(p,1)
+    handsOnKnees(p,1,lift=0.01*br)
 clip('Couche',4.0,couche,True)
 def sereleve(p,t):
-    k=1-ss(0.5,2.3,t); hand=env(t,0.1,0.6,1.6,2.2)
-    sitPose(p,k,hand); sit_arms_rest(p,k)
-    if hand<0.01: p.arm('R',fwd=lerp(5,34,k),out=lerp(4,12,k),elbow=lerp(14,50,k),curl=lerp(10,25,k))
-    p.head(pitch=lerp(26,0,ss(0,0.8,t))*k+ -8*hand,neck=14*(1-ss(0,0.8,t)))
-    p.jaw(4); sitLegs(p,1-ss(0.8,2.4,t))
+    k=1-ss(0.7,1.9,t)
+    lean=-4*(1-ss(0.3,0.6,t))+26*env(t,0.3,0.8,1.6,2.4)
+    sitPose(p,k,lean,1-ss(1.5,2.3,t))
+    wake=ss(0,0.6,t)
+    p.head(neck=18*(1-wake),pitch=lerp(30,0,wake)-lean*0.5,tilt=10*(1-wake))
+    p.jaw(4)
 clip('SeReleve',2.6,sereleve)
 for t in ao.animation_data.nla_tracks: pass
 bpy.ops.wm.save_as_mainfile(filepath=S+'rig/anim.blend')

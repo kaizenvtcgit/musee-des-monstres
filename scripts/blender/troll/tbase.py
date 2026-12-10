@@ -82,6 +82,17 @@ class Pose:
         s.aim(U,E-Sp); s.aim(L,A-E)
         s.setW(F,rq(X,-D(fpitch)).to_matrix()@B[F].matrix_local.to_3x3())
         W=s.fk(); s.setW(T,rq(X,D(toe)-D(fpitch)).to_matrix()@B[T].matrix_local.to_3x3())
+def armIK(s,side,wrist,hand_dir,pole=None):
+    """place le poignet en 'wrist' (bras + avant-bras), la main pointe vers hand_dir ; le coude part vers l'arrière et l'extérieur."""
+    U,L,H=[x+'.'+side for x in ('Bras','AvantBras','Main')]
+    W=s.fk(); Sp=W[U].translation; a,b=LEN[U],LEN[L]
+    v=wrist-Sp; d=min(max(v.length,abs(a-b)+1e-3),a+b-1e-4); u=v.normalized()
+    if pole is None: pole=-FWD+X*SX[side]*0.8
+    pv=(pole-u*pole.dot(u)).normalized()
+    ca=(a*a+d*d-b*b)/(2*a*d); sa=math.sqrt(max(0,1-ca*ca))
+    E=Sp+u*(a*ca)+pv*(a*sa); Wp=Sp+u*d
+    s.aim(U,E-Sp); s.aim(L,Wp-E); s.aim(H,hand_dir)
+Pose.armIK=armIK
 ANK={s:B['Jambe.'+s].tail_local.copy() for s in 'LR'}
 def legsRest(p,dz=0):
     for s in 'LR': p.leg(s,ANK[s])
