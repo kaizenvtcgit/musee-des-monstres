@@ -23,13 +23,16 @@ P=[((0,-0.56,1.80),(0.24,0.18,0.30)),     # masque du visage
    ((0,-0.73,1.69),(0.15,0.07,0.045)),     # museau
    ((0,-0.77,1.645),(0.13,0.05,0.035)),    # lèvre inférieure avancée
    ((0,-0.68,1.62),(0.19,0.09,0.08)),      # mâchoire
-   ((0,-0.66,1.52),(0.13,0.07,0.08))]      # menton
+   ((0,-0.66,1.52),(0.13,0.07,0.08)),      # menton
+   ((0,-0.45,1.89),(0.26,0.24,0.29)),      # crâne : comble le capuchon
+   ((0,-0.50,1.56),(0.20,0.16,0.12))]      # cou / dessous de la mâchoire
 for sx in (-1,1):
     P+=[((sx*0.14,-0.66,1.76),(0.10,0.08,0.08)),    # pommettes
         ((sx*0.19,-0.58,1.63),(0.09,0.09,0.10)),    # bajoues
         ((sx*0.065,-0.80,1.722),(0.045,0.045,0.04)),# ailes du nez
         ((sx*0.10,-0.732,1.866),(0.060,0.040,0.028)),# paupières lourdes
-        ((sx*0.10,-0.718,1.818),(0.05,0.03,0.02))]  # poches sous les yeux
+        ((sx*0.10,-0.718,1.818),(0.05,0.03,0.02)),  # poches sous les yeux
+        ((sx*0.20,-0.52,1.80),(0.08,0.14,0.18))]    # tempes
 parts=[ell(c,r) for c,r in P]
 for o in bpy.context.scene.objects: o.select_set(o in parts)
 bpy.context.view_layer.objects.active=parts[0]; bpy.ops.object.join(); head=bpy.context.object; head.name='Tete'
