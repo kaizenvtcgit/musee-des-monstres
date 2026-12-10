@@ -24,7 +24,7 @@ P=[((0,-0.56,1.80),(0.24,0.18,0.30)),     # masque du visage
    ((0,-0.77,1.645),(0.13,0.05,0.035)),    # lèvre inférieure avancée
    ((0,-0.68,1.62),(0.19,0.09,0.08)),      # mâchoire
    ((0,-0.66,1.52),(0.13,0.07,0.08)),      # menton
-   ((0,-0.45,1.89),(0.26,0.24,0.29)),      # crâne : comble le capuchon
+   ((0,-0.44,1.90),(0.29,0.27,0.32)),      # crâne : comble le capuchon
    ((0,-0.50,1.56),(0.20,0.16,0.12))]      # cou / dessous de la mâchoire
 for sx in (-1,1):
     P+=[((sx*0.14,-0.66,1.76),(0.10,0.08,0.08)),    # pommettes
@@ -134,11 +134,11 @@ n2=tex_noise(N,Lk,tc,30,4,0.5); sp=mk_ramp(N,Lk,n2.outputs['Fac'],[(0.62,(0,0,0)
 col=mix(N,Lk,col,(0.14,0.10,0.05),sep(N,Lk,sp))
 # cavités sombres (AO + pointiness)
 ao=N.new('ShaderNodeAmbientOcclusion'); ao.inputs['Distance'].default_value=0.03; ao.samples=16
-col=mix(N,Lk,col,mk_ramp(N,Lk,ao.outputs['AO'],[(0.0,(0.2,0.2,0.2)),(1.0,(1,1,1))]),1.0,'MULTIPLY')
+col=mix(N,Lk,col,mk_ramp(N,Lk,ao.outputs['AO'],[(0.0,(0.5,0.5,0.5)),(1.0,(1,1,1))]),1.0,'MULTIPLY')
 col=mix(N,Lk,col,mk_ramp(N,Lk,geo.outputs['Pointiness'],[(0.45,(0.6,0.6,0.6)),(0.5,(1,1,1)),(0.56,(1.25,1.2,1.1))]),1.0,'MULTIPLY')
 # mousse : sur le crâne, sourcils broussailleux
 n3=tex_noise(N,Lk,tc,8,8,0.7)
-top=N.new('ShaderNodeMath'); top.operation='MULTIPLY_ADD'; Lk.new(sepp.outputs['Z'],top.inputs[0]); top.inputs[1].default_value=9.0; top.inputs[2].default_value=-9.0*(O.z+(2.0-O.z)*K)   # >0 au-dessus de z=2.0
+top=N.new('ShaderNodeMath'); top.operation='MULTIPLY_ADD'; Lk.new(sepp.outputs['Z'],top.inputs[0]); top.inputs[1].default_value=5.0; top.inputs[2].default_value=-5.0*(O.z+(1.96-O.z)*K)   # >0 au-dessus de z=2.0
 brow=N.new('ShaderNodeMath'); brow.operation='MAXIMUM'
 for s in (-1,1):
     b=blob(s*0.10,-0.69,1.91,0.08); m_=N.new('ShaderNodeMath'); m_.operation='MAXIMUM'
@@ -147,9 +147,9 @@ mm=N.new('ShaderNodeMath'); mm.operation='MAXIMUM'; Lk.new(top.outputs[0],mm.inp
 for (bx,by,bz,br) in [(0,-0.66,1.49,0.15),(0.17,-0.58,1.55,0.10),(-0.17,-0.58,1.55,0.10)]:
     m2=N.new('ShaderNodeMath'); m2.operation='MAXIMUM'; Lk.new(mm.outputs[0],m2.inputs[0]); Lk.new(blob(bx,by,bz,br),m2.inputs[1]); mm=m2
 jag=N.new('ShaderNodeMath'); jag.operation='MULTIPLY_ADD'; Lk.new(n3.outputs['Fac'],jag.inputs[0]); jag.inputs[1].default_value=0.9; Lk.new(mm.outputs[0],jag.inputs[2])
-mask=mk_ramp(N,Lk,jag.outputs[0],[(0.75,(0,0,0)),(0.9,(1,1,1))])
+mask=mk_ramp(N,Lk,jag.outputs[0],[(0.55,(0,0,0)),(1.05,(1,1,1))])
 n4=tex_noise(N,Lk,tc,60,10,0.8)
-moss=mk_ramp(N,Lk,n4.outputs['Fac'],[(0.3,(0.07,0.09,0.012)),(0.5,(0.17,0.21,0.03)),(0.75,(0.32,0.36,0.06))])
+moss=mk_ramp(N,Lk,n4.outputs['Fac'],[(0.3,(0.09,0.09,0.012)),(0.5,(0.26,0.25,0.035)),(0.75,(0.48,0.42,0.07))])
 col=mix(N,Lk,col,moss,sep(N,Lk,mask))
 Lk.new(col,em.inputs[0])
 # yeux : blanc jauni, iris ambre, pupille
@@ -203,7 +203,7 @@ for v in tm.vertices:
     if p.z<1.45 or p.z>2.3 or abs(p.x)>0.45 or p.y>-0.2: continue
     loc,nrm,i,dist=bvh.find_nearest(p)
     if loc is None: continue
-    inside=(p-loc).dot(nrm)<0.004
+    inside=(p-loc).dot(nrm)<0.004 and (p.y<-0.60 or p.z<1.75)
     front=abs(p.x)<0.27 and 1.56<p.z<2.04 and p.y<-0.56
     if inside or front: kill.append(v.index)
 bm2=bmesh.new(); bm2.from_mesh(tm); bm2.verts.ensure_lookup_table()
